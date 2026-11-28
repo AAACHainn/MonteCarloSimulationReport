@@ -473,6 +473,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
             barCountRthSession={barCountRthSession}
             barCountConfig={visibleBarCountConfig}
             paperSnapshot={journalReview ? null : paperSnapshot}
+            protectiveSourceBar={currentSourceBar}
             orderLinesVisible={chartVisibility.orderLines}
             tradeAnnotations={tradeAnnotations}
             tradeAnnotationsTruncated={tradeAnnotationsTruncated}

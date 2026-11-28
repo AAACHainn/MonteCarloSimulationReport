@@ -1,4 +1,4 @@
-import type { PaperOrderData, PaperOrderType, PaperSessionState } from "./types";
+import type { PaperOrderData, PaperOrderType, PaperSessionSnapshot, PaperSessionState } from "./types";
 import { isValidBracket } from "./risk-sizing";
 
 export type ProtectiveQuantityMode = "ALL" | "FIXED";
@@ -6,6 +6,12 @@ export type PartialExitInput = { sourceOrderId: string; price: number; quantity:
 export const PROTECTIVE_PRICE_FIELDS = ["takeProfit", "stopLoss"] as const;
 export type ProtectivePriceField = typeof PROTECTIVE_PRICE_FIELDS[number];
 export type PositionProtectionInput = { field: ProtectivePriceField; price: number; expectedVersion: number };
+
+export function positionProtectionKey({ session, recentTrades }: PaperSessionSnapshot) {
+  const openTrade = recentTrades.find(trade => trade.status === "OPEN");
+  // Reversals can share a cycle key, but start their own open trade.
+  return JSON.stringify([session.id, session.activeCycleKey ?? null, Math.sign(session.netQuantity), openTrade?.id ?? null]);
+}
 
 export const protectionOrderType = (field: ProtectivePriceField) => field === "stopLoss" ? "STOP" as const : "LIMIT" as const;
 

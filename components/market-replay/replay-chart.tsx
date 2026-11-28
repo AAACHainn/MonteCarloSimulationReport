@@ -28,7 +28,7 @@ import { useReplayChartActions } from "./use-replay-chart-actions";
 import { useProtectiveExitControls, type AttachmentSource } from "./use-protective-exit-controls";
 import { ProtectiveOrderDialog } from "./protective-order-dialog";
 import { AttachProtectionDialog } from "./attach-protection-dialog";
-import { canAttachPendingProtection, canAttachPositionProtection, estimateProtectiveExit, protectiveQuantityMode, PROTECTIVE_PRICE_FIELDS } from "@/lib/paper-trading/protective-orders";
+import { canAttachPendingProtection, canAttachPositionProtection, estimateProtectiveExit, positionProtectionKey, protectiveQuantityMode, PROTECTIVE_PRICE_FIELDS } from "@/lib/paper-trading/protective-orders";
 import { formatRMultiple, protectiveOrderRReference, rMultipleAtPrice } from "@/lib/paper-trading/line-r-multiple";
 import { layoutPriceLineLabels } from "@/lib/market-replay/price-lines";
 import { isReplayPaneMaximizeGesture } from "@/lib/market-replay/keyboard-shortcuts";
@@ -225,7 +225,7 @@ export function ReplayChart(props: ReplayChartProps) {
           if (order && canAttachPendingProtection(order, field)) return [{ kind: "pending", orderId: order.id, field }];
           if (action.kind === "close" && paperSnapshot && core.onAttachPositionProtection
             && canAttachPositionProtection(paperSnapshot.session, paperSnapshot.activeOrders, field)) {
-            return [{ kind: "position", version: paperSnapshot.session.version, field }];
+            return [{ kind: "position", positionKey: positionProtectionKey(paperSnapshot), field }];
           }
           return [];
         }) : [];
@@ -345,10 +345,10 @@ export function ReplayChart(props: ReplayChartProps) {
         <span className="absolute left-3 -translate-y-full rounded-md border bg-white dark:bg-card px-2 py-1 text-xs tabular-nums">{exits.preview.valid ? exits.preview.label : copy.paperTrading.invalidBracket}</span>
       </div> : null}
       {exits.notice || (paperError && !draft && !exits.selection && !exits.attachment) ? <Alert role={paperError || exits.noticeError ? "alert" : "status"} aria-live="polite" className={"absolute bottom-10 left-3 z-30 w-auto max-w-md px-3 py-2 text-sm shadow-sm " + (paperError || exits.noticeError ? "border-red-200 dark:border-negative/40 bg-red-50 dark:bg-negative-background text-red-700 dark:text-negative" : "border-emerald-200 dark:border-positive/40 bg-emerald-50 dark:bg-positive-background text-emerald-700 dark:text-positive")}>{paperError ?? exits.notice}</Alert> : null}
-      {exits.selection && paperSnapshot && currentPrice !== null ? <ProtectiveOrderDialog
+      {exits.selection && paperSnapshot ? <ProtectiveOrderDialog
         key={exits.selection.scope + exits.selection.order.id + String(exits.selection.creating)}
         order={exits.selection.order} creating={exits.selection.creating}
-        netQuantity={paperSnapshot.session.netQuantity} currentPrice={currentPrice} priceTickSize={priceTickSize}
+        netQuantity={paperSnapshot.session.netQuantity} currentPrice={exits.selection.sourceClose} priceTickSize={priceTickSize}
         busy={paperBusy} error={paperError} available={Boolean(exits.selectedOrder)} display={protectiveDisplay}
         onSave={exits.save} onAdd={exits.add} onClose={exits.close} /> : null}
       {exits.attachment ? <AttachProtectionDialog key={`${exits.attachment.scope}:${exits.attachment.source.kind}:${exits.attachment.source.field}`}

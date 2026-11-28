@@ -37,7 +37,7 @@ export function useReplayChartCore({
   drawingNudgePreviews, drawingEditingLocked = false,
   onSelectedDrawingIdChange, onCreateDrawing, onUpdateDrawing, onDeleteDrawing, onPlaceText, onPlaceArrow, onCreateAbcd, abcdDraftStyle = DEFAULT_ABCD_STYLE, drawingApiRef,
   onOpenDrawingStyle, viewportApiRef, viewportSnapshot = null, initialViewportSnapshot = null, currentSourceSequence, liveWindow = true, emaEnabled, emaIndicators, abrEnabled, abrLength, volumeVisible,
-  displaySession, barCountSession, barCountRthSession, barCountConfig, paperSnapshot,
+  displaySession, barCountSession, barCountRthSession, barCountConfig, paperSnapshot, protectiveSourceBar = null,
   tradeAnnotations, tradeAnnotationsTruncated, focusSequence = null, onFocusApplied,
   tradeAnnotationsVisible = true,
   candleCountdownEnabled = false, candleCountdownSeconds = null, playbackActive = false, currentSourceTimestamp = null, sourceIntervalSeconds,
@@ -583,6 +583,6 @@ export function useReplayChartCore({
     volumeVisible, displaySession, barCountSession, barCountRthSession, barCountConfig, paperSnapshot, tradeAnnotations,
     tradeAnnotationsTruncated, focusSequence, tradeAnnotationsVisible, candleCountdownEnabled, candleCountdownSeconds, playbackActive, currentSourceTimestamp,
     setProtectiveEditing, sourceIntervalSeconds, readOnly, paperBusy, paperError, onSubmitOrder, onCancelOrder,
-    onClosePosition, onCreatePartialExit, onAttachPositionProtection, onPrepareProtectiveEdit, entryCheckOpen, onOpenPaperAccount, onRewindToBar, rewindRange,
+    onClosePosition, onCreatePartialExit, onAttachPositionProtection, onPrepareProtectiveEdit, protectiveSourceBar, entryCheckOpen, onOpenPaperAccount, onRewindToBar, rewindRange,
   };
 }

@@ -132,6 +132,7 @@ export function ChartStylePreview() {
           emaEnabled emaIndicators={[{ id: "preview-ema", length: 5, color: "#F59E0B", lineWidth: 1, lineStyle: "SOLID", visible: true }]}
           abrEnabled abrLength={8} volumeVisible gridVisible displaySession="ETH" barCountSession={PREVIEW_SESSION} barCountConfig={prefs.barCountConfig}
           paperSnapshot={readOnly ? null : account} tradeAnnotations={PREVIEW_TRADES} tradeAnnotationsTruncated={false} readOnly={readOnly}
+          protectiveSourceBar={{ sequence, close: lastClose }}
           paperBusy={false} paperError={null}
           onSubmitOrder={async order => {
             setOrders(current => [...current, { ...previewAccount(0, 100).activeOrders[0], ...order, id: createUuid() }]); return true;

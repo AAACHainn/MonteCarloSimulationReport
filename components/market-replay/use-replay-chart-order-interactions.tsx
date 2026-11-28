@@ -1,13 +1,19 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { IPriceLine } from "lightweight-charts";
 import { snapPriceToTick } from "@/lib/market-replay/price-ticks";
-import { AbrTooltipState, LineTarget, abrValueAt, bracketPriceLineTitle } from "./replay-chart-shared";
+import { AbrTooltipState, LineTarget, abrValueAt, bracketPriceLineTitle, type ProtectiveEditContext } from "./replay-chart-shared";
 import type { useReplayChartCore } from "./use-replay-chart-core";
 import type { useReplayChartSetup } from "./use-replay-chart-setup";
 
 type LineDrag = {
   target: LineTarget;
+  line?: IPriceLine;
+  scope: string;
+  pointerId: number;
+  moved: boolean;
+  ready?: Promise<ProtectiveEditContext | null>;
   originalPrice: number;
   previewPrice: number;
   originalTitle: string | undefined;
@@ -17,13 +23,16 @@ type LineDrag = {
 };
 
 export function useReplayChartOrderInteractions(core: ReturnType<typeof useReplayChartCore>, setup: ReturnType<typeof useReplayChartSetup>) {
-  const orderPreviews = useRef(new WeakMap<LineTarget, LineDrag>());
+  const orderPreviews = useRef(new WeakMap<IPriceLine, LineDrag>());
+  const editingDrag = useRef<LineDrag | null>(null);
+  const current = useRef(core);
+  current.current = core;
   const {
     containerRef, interactionRef, chartRef, candleRef, priceLinesRef, lineTargetsRef,
     barsRef, measurementArmedRef, drawingToolRef, setContextMenu, setAbrTooltip, measurementRef,
     drawingDraftRef, drawingPreviewRef, setDraft, setLineActions, warmupBarsRef, abrLengthRef,
     onOrderPriceChangeRef, syncLineActionCoordinates, setChartCursor, priceTickSize, abrEnabled, paperBusy,
-    entryCheckOpen, readOnly, observeTrades, lineActionsRef,
+    entryCheckOpen, readOnly, observeTrades, lineActionsRef, visibilityScope,
   } = core;
   const {
     moveDraftLine,
@@ -152,13 +161,14 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
     const container = containerRef.current; const interaction = interactionRef.current; const series = candleRef.current;
     if (!container || !interaction || !series) return;
     let dragging: LineDrag | null = null;
+    let disposed = false;
     const nearestLine = (y: number) => [...lineTargetsRef.current.values()]
       .filter((target) => target.kind !== "draft" || (!entryCheckOpen && !paperBusy))
       .map((target) => ({ target, coordinate: series.priceToCoordinate(target.price) }))
       .filter((item) => item.coordinate !== null)
       .sort((a, b) => Math.abs(Number(a.coordinate) - y) - Math.abs(Number(b.coordinate) - y))[0];
     const down = (event: PointerEvent) => {
-      if (readOnly || observeTrades || paperBusy || event.button !== 0 || event.shiftKey || measurementArmedRef.current || drawingToolRef.current || drawingDraftRef.current || drawingPreviewRef.current) return;
+      if (readOnly || observeTrades || paperBusy || dragging || editingDrag.current || event.button !== 0 || event.shiftKey || measurementArmedRef.current || drawingToolRef.current || drawingDraftRef.current || drawingPreviewRef.current) return;
       if ((event.target as HTMLElement | null)?.closest("button,input,textarea,[data-text-editor],[data-context-menu]")) return;
       const y = event.clientY - container.getBoundingClientRect().top;
       const dragKey = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-line-drag-key]")?.dataset.lineDragKey;
@@ -167,12 +177,47 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
       const candidate = directTarget ? { target: directTarget, coordinate: series.priceToCoordinate(directTarget.price) } : nearestLine(y);
       if (!candidate || candidate.coordinate === null || (!directTarget && Math.abs(Number(candidate.coordinate) - y) > 8)) return;
       event.preventDefault(); setChartCursor("ns-resize"); setContextMenu(null);
-      const previousPreview = orderPreviews.current.get(candidate.target);
+      const line = priceLinesRef.current.get(candidate.target.key);
+      const previousPreview = line && orderPreviews.current.get(line);
+      const hasPreview = previousPreview?.target === candidate.target;
       dragging = { target: candidate.target, originalPrice: candidate.target.price, previewPrice: candidate.target.price,
-        originalTitle: previousPreview ? previousPreview.originalTitle : priceLinesRef.current.get(candidate.target.key)?.options().title,
-        originalLabel: previousPreview ? previousPreview.originalLabel : lineActionsRef.current.find(action => action.key === candidate.target.key)?.label,
+        line, scope: visibilityScope, pointerId: event.pointerId, moved: false,
+        originalTitle: hasPreview ? previousPreview.originalTitle : line?.options().title,
+        originalLabel: hasPreview ? previousPreview.originalLabel : lineActionsRef.current.find(action => action.key === candidate.target.key)?.label,
         startY: event.clientY, originalCoordinate: Number(candidate.coordinate) };
       interaction.setPointerCapture(event.pointerId);
+    };
+    const rebindOrderTarget = (value: LineDrag) => {
+      const target = lineTargetsRef.current.get(value.target.key);
+      if (value.scope !== current.current.visibilityScope || target?.kind !== "order" || target.orderId !== value.target.orderId
+        || target.field !== value.target.field || target.price !== value.originalPrice || !value.line
+        || priceLinesRef.current.get(target.key) !== value.line) return null;
+
+      // Snapshots rebuild target objects and can refresh the line's quantity and R labels.
+      if (target !== value.target) {
+        const options = value.line.options();
+        if (options.price === target.price) value.originalTitle = options.title;
+        const action = lineActionsRef.current.find(action => action.key === target.key && action.price === target.price);
+        if (action) value.originalLabel = action.label;
+        value.target = target;
+      }
+      return target;
+    };
+    const previewOrder = (value: LineDrag, clientY: number) => {
+      const target = rebindOrderTarget(value);
+      const anchor = target && series.priceToCoordinate(target.price);
+      if (!target || !value.line || anchor === null) return false;
+      const coordinate = Number(anchor) + clientY - value.startY;
+      const price = snapPriceToTick(Number(series.coordinateToPrice(coordinate as never)), priceTickSize);
+      if (!Number.isFinite(price) || price <= 0) return false;
+      value.previewPrice = price;
+      orderPreviews.current.set(value.line, value);
+      const rLabel = target.rReference ? bracketPriceLineTitle(target.rReference, price, priceTickSize) : null;
+      const quantityPrefix = value.originalLabel?.split(" · ")[0];
+      const label = rLabel && quantityPrefix ? quantityPrefix + " · " + rLabel : rLabel;
+      value.line.applyOptions({ price, ...(label ? { title: label } : {}) });
+      setLineActions(actions => actions.map(action => action.key === target.key ? { ...action, price, y: coordinate, ...(label ? { label } : {}) } : action));
+      return true;
     };
     const move = (event: PointerEvent) => {
       const y = event.clientY - container.getBoundingClientRect().top;
@@ -188,50 +233,69 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
         setChartCursor(candidate && Math.abs(Number(candidate.coordinate) - y) <= 8 ? "ns-resize" : "");
         return;
       }
-      if (Math.abs(event.clientY - activeDrag.startY) < 4 && activeDrag.previewPrice === activeDrag.originalPrice) return;
-      const coordinate = activeDrag.originalCoordinate + event.clientY - activeDrag.startY;
-      const price = snapPriceToTick(Number(series.coordinateToPrice(coordinate as never)), priceTickSize);
-      if (!Number.isFinite(price) || price <= 0) return;
+      if (event.pointerId !== activeDrag.pointerId || (!activeDrag.moved && Math.abs(event.clientY - activeDrag.startY) < 4)) return;
+      activeDrag.moved = true;
       const target = activeDrag.target;
       if (target.kind === "draft") {
+        const coordinate = activeDrag.originalCoordinate + event.clientY - activeDrag.startY;
+        const price = snapPriceToTick(Number(series.coordinateToPrice(coordinate as never)), priceTickSize);
+        if (!Number.isFinite(price) || price <= 0) return;
         const field = target.field;
         setDraft((current) => {
           if (!current) return current;
           return moveDraftLine(current, field, price);
         });
       } else {
-        if (lineTargetsRef.current.get(target.key) !== target) return;
-        activeDrag.previewPrice = price;
-        orderPreviews.current.set(target, activeDrag);
-        const rLabel = target.rReference ? bracketPriceLineTitle(target.rReference, price, priceTickSize) : null;
-        const quantityPrefix = activeDrag.originalLabel?.split(" · ")[0];
-        const label = rLabel && quantityPrefix ? quantityPrefix + " · " + rLabel : rLabel;
-        priceLinesRef.current.get(target.key)?.applyOptions({ price, ...(rLabel ? { title: label ?? rLabel } : {}) });
-        setLineActions((current) => current.map((action) => action.key === target.key ? { ...action, price, y: coordinate, ...(label ? { label } : {}) } : action));
+        if (!rebindOrderTarget(activeDrag)) { cancel(); return; }
+        const prepare = current.current.onPrepareProtectiveEdit;
+        if (!activeDrag.ready && prepare) {
+          editingDrag.current = activeDrag;
+          current.current.setProtectiveEditing(true);
+          activeDrag.ready = prepare().catch(() => null);
+        }
+        previewOrder(activeDrag, event.clientY);
       }
     };
     const restoreOrderLine = (value: LineDrag) => {
+      if (!value.line || orderPreviews.current.get(value.line) !== value || !rebindOrderTarget(value)) return;
       const { target, originalPrice, originalTitle, originalLabel } = value;
-      // A refreshed snapshot rebuilds the targets. A newer drag can also replace this preview.
-      if (lineTargetsRef.current.get(target.key) !== target || orderPreviews.current.get(target) !== value) return;
-      orderPreviews.current.delete(target);
-      priceLinesRef.current.get(target.key)?.applyOptions({ price: originalPrice, title: originalTitle });
+      orderPreviews.current.delete(value.line);
+      value.line.applyOptions({ price: originalPrice, title: originalTitle });
       const coordinate = series.priceToCoordinate(originalPrice);
       setLineActions(current => current.map(action => action.key === target.key
         ? { ...action, price: originalPrice, label: originalLabel ?? action.label, y: coordinate === null ? action.y : Number(coordinate) }
         : action));
     };
-    const finish = async () => {
-      if (!dragging) return;
+    const releaseEditing = (value: LineDrag) => {
+      if (editingDrag.current !== value) return;
+      editingDrag.current = null;
+      current.current.setProtectiveEditing(false);
+    };
+    const finish = async (event: PointerEvent) => {
+      if (!dragging || dragging.pointerId !== event.pointerId) return;
       const value = dragging; dragging = null; setChartCursor("");
-      if (value.target.kind === "order" && value.target.orderId && value.previewPrice !== value.originalPrice) {
-        const saved = await onOrderPriceChangeRef.current(value.target.orderId, { [value.target.field]: value.previewPrice }).catch(() => false);
+      const { orderId, field } = value.target;
+      const clientY = event.clientY;
+      if (value.target.kind !== "order" || !orderId || field === "entryPrice" || !value.moved) return;
+      try {
+        let confirmedVersion: number | undefined;
+        if (value.ready) {
+          const edit = await value.ready;
+          const order = edit?.snapshot.activeOrders.find(item => item.id === orderId);
+          if (disposed || !order || order[field] !== value.originalPrice) { restoreOrderLine(value); return; }
+          confirmedVersion = edit?.snapshot.session.version;
+        }
+        if (!previewOrder(value, clientY) || value.previewPrice === value.originalPrice) { restoreOrderLine(value); return; }
+        const saved = await onOrderPriceChangeRef.current(orderId, { [field]: value.previewPrice }, confirmedVersion).catch(() => false);
         if (!saved) restoreOrderLine(value);
+      } finally {
+        releaseEditing(value);
       }
     };
     const cancel = () => {
       if (!dragging) return;
       if (dragging.target.kind === "order") restoreOrderLine(dragging);
+      releaseEditing(dragging);
       dragging = null; setChartCursor(""); syncLineActionCoordinates();
     };
     const key = (event: KeyboardEvent) => {
@@ -244,11 +308,13 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
     interaction.addEventListener("pointerup", finish); interaction.addEventListener("pointercancel", cancel);
     interaction.addEventListener("pointerleave", leave); window.addEventListener("keydown", key);
     return () => {
+      disposed = true;
+      cancel();
       interaction.removeEventListener("pointerdown", down); interaction.removeEventListener("pointermove", move);
       interaction.removeEventListener("pointerup", finish); interaction.removeEventListener("pointercancel", cancel);
       interaction.removeEventListener("pointerleave", leave); window.removeEventListener("keydown", key);
       setChartCursor("");
     };
-  }, [lineActionsRef, readOnly, observeTrades, entryCheckOpen, paperBusy, moveDraftLine, priceTickSize, setChartCursor, syncLineActionCoordinates, candleRef, containerRef, drawingDraftRef, drawingPreviewRef, drawingToolRef, interactionRef, lineTargetsRef, measurementArmedRef, onOrderPriceChangeRef, priceLinesRef, setContextMenu, setDraft, setLineActions]);
+  }, [lineActionsRef, readOnly, observeTrades, entryCheckOpen, paperBusy, moveDraftLine, priceTickSize, setChartCursor, syncLineActionCoordinates, candleRef, containerRef, drawingDraftRef, drawingPreviewRef, drawingToolRef, interactionRef, lineTargetsRef, measurementArmedRef, onOrderPriceChangeRef, priceLinesRef, setContextMenu, setDraft, setLineActions, visibilityScope]);
 
 }

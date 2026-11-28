@@ -23,6 +23,7 @@ import { EMA_COLORS } from "@/components/market-replay/use-replay-preferences";
 import { useDelayedActivity } from "@/lib/use-delayed-activity";
 import { replayPlaybackStatusText } from "@/lib/market-replay/playback-status";
 import { isValidEmaLength } from "./replay-client-shared";
+import { protectiveEditContext } from "./replay-chart-shared";
 import type { useReplayCore } from "./use-replay-core";
 import type { useReplayDrawingWindow } from "./use-replay-drawing-window";
 import type { useReplayEngine } from "./use-replay-engine";
@@ -48,7 +49,7 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     setAbrLength, setBarCountConfig, finishText, emaWarmupCount, indicatorWarmupCountRef, skipNextIndicatorReloadRef,
     manualStepsRef, barsRef, warmupBarsRef, recoveryRequiredRef, viewChangingRef, windowRequestRef,
     historyAbortRef, historyLoadingRef, historyHasEarlierRef, historyEpochRef, pendingSaveRef, saveTimerRef,
-    saveChainRef, advanceCompletionRef, playbackAccumulatorRef, playbackClockRef,
+    saveChainRef, advanceCompletionRef, playbackAccumulatorRef, playbackClockRef, currentSourceBarRef,
   } = core;
   const {
     loadTradeAnnotations, loadWindow, loadEarlierHistory,
@@ -537,9 +538,10 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
   const gateNoticeBlock = gateNotice ? <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-amber-200 dark:border-warning/40 bg-amber-50 dark:bg-warning-background px-3 py-2 text-sm text-amber-800 dark:text-warning" role="status"><span>{gateNotice}</span><Button variant="ghost" size="icon" aria-label={copy.common.cancel} onClick={() => setGateNotice(null)}><X className="h-4 w-4" /></Button></div> : null;
 
   async function prepareProtectiveEdit() {
+    pausePlayback();
     if (!await prepareSessionSwitch()) return null;
     if (chartWindowDetachedRef.current && !await returnToLiveWindow()) return null;
-    return confirmedPaperSnapshotRef.current;
+    return protectiveEditContext(confirmedPaperSnapshotRef.current, currentSourceBarRef.current);
   }
 
   async function createPartialExit(input: import("@/lib/paper-trading/protective-orders").PartialExitInput) {
@@ -556,10 +558,10 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     }));
   }
 
-  async function updatePaperOrder(orderId: string, update: import("./replay-chart-shared").OrderUpdate) {
+  async function updatePaperOrder(orderId: string, update: import("./replay-chart-shared").OrderUpdate, expectedVersion?: number) {
     if (!paperSnapshotRef.current) return false;
     return mutatePaper(paperOrderUrl(dataset.id, orderId), (version) => ({
-      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...update, expectedVersion: version }),
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...update, expectedVersion: expectedVersion ?? version }),
     }));
   }
 

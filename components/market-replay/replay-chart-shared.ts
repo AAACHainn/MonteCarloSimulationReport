@@ -2,7 +2,7 @@ import { type Ref } from "react";
 import type { AbcdGeometry, ArrowDrawingType } from "@/lib/market-replay/chart-drawings";
 import type { ReplayViewportApi, ReplayViewportSnapshot } from "@/lib/market-replay/chart-range";
 import type { OrderSubmitResult } from "@/lib/paper-trading/types";
-import type { AggregatedMarketBarData, BarCountIndicatorConfig, DisplaySession, EmaIndicatorConfig, TradingSessionConfig } from "@/lib/market-replay/types";
+import type { AggregatedMarketBarData, BarCountIndicatorConfig, DisplaySession, EmaIndicatorConfig, MarketBarData, TradingSessionConfig } from "@/lib/market-replay/types";
 import { copy } from "@/lib/i18n";
 import { type CandlestickStyle } from "@/lib/market-replay/candlestick-style";
 import { type ChartMeasurementStats } from "@/lib/market-replay/chart-measurement";
@@ -43,6 +43,14 @@ export type OrderUpdate = {
   takeProfit?: number | null;
   riskAmount?: number | null;
 };
+export type ProtectiveSourceBar = Pick<MarketBarData, "sequence" | "close">;
+export type ProtectiveEditContext = { snapshot: PaperSessionSnapshot; sourceClose: number | null };
+
+export function protectiveEditContext(snapshot: PaperSessionSnapshot | null, bar: ProtectiveSourceBar | null): ProtectiveEditContext | null {
+  if (!snapshot) return null;
+  const sourceClose = bar && bar.sequence === snapshot.session.lastProcessedSequence ? bar.close : null;
+  return { snapshot, sourceClose };
+}
 export type LineTarget = {
   key: string;
   price: number;
@@ -222,6 +230,7 @@ export type ReplayChartProps = {
   barCountRthSession?: TradingSessionConfig | null;
   barCountConfig: BarCountIndicatorConfig;
   paperSnapshot: PaperSessionSnapshot | null;
+  protectiveSourceBar?: ProtectiveSourceBar | null;
   tradeAnnotations: ReplayTradeAnnotationData[];
   tradeAnnotationsTruncated: boolean;
   tradeAnnotationsVisible?: boolean;
@@ -240,12 +249,12 @@ export type ReplayChartProps = {
   paperBusy: boolean;
   paperError: string | null;
   onSubmitOrder: (order: { side: PaperSide; type: "LIMIT" | "STOP"; quantity: number; riskAmount: number; price: number; stopLoss: number; takeProfit: number }, draftId?: string) => Promise<boolean | OrderSubmitResult>;
-  onOrderPriceChange: (orderId: string, update: OrderUpdate) => Promise<boolean>;
+  onOrderPriceChange: (orderId: string, update: OrderUpdate, expectedVersion?: number) => Promise<boolean>;
   onCancelOrder: (orderId: string) => Promise<boolean>;
   onClosePosition: () => Promise<boolean>;
   onCreatePartialExit?: (input: import("@/lib/paper-trading/protective-orders").PartialExitInput) => Promise<boolean>;
   onAttachPositionProtection?: (input: import("@/lib/paper-trading/protective-orders").PositionProtectionInput) => Promise<boolean>;
-  onPrepareProtectiveEdit?: () => Promise<PaperSessionSnapshot | null>;
+  onPrepareProtectiveEdit?: () => Promise<ProtectiveEditContext | null>;
   onDraftActiveChange: (active: boolean) => void;
   onDraftIdentityChange?: (draftId: string | null) => void;
   entryCheckOpen?: boolean;
