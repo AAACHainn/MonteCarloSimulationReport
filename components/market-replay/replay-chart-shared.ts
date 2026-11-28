@@ -36,6 +36,7 @@ export type AbrTooltipState = {
 };
 export type OrderUpdate = {
   quantityMode?: import("@/lib/paper-trading/protective-orders").ProtectiveQuantityMode;
+  attachProtection?: import("@/lib/paper-trading/protective-orders").ProtectivePriceField;
   price?: number;
   quantity?: number;
   stopLoss?: number | null;
@@ -243,6 +244,7 @@ export type ReplayChartProps = {
   onCancelOrder: (orderId: string) => Promise<boolean>;
   onClosePosition: () => Promise<boolean>;
   onCreatePartialExit?: (input: import("@/lib/paper-trading/protective-orders").PartialExitInput) => Promise<boolean>;
+  onAttachPositionProtection?: (input: import("@/lib/paper-trading/protective-orders").PositionProtectionInput) => Promise<boolean>;
   onPrepareProtectiveEdit?: () => Promise<PaperSessionSnapshot | null>;
   onDraftActiveChange: (active: boolean) => void;
   onDraftIdentityChange?: (draftId: string | null) => void;

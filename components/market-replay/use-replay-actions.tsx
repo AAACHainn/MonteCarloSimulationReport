@@ -549,6 +549,13 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     }));
   }
 
+  async function attachPositionProtection(input: import("@/lib/paper-trading/protective-orders").PositionProtectionInput) {
+    if (!paperSnapshotRef.current) return false;
+    return mutatePaper("/api/market-datasets/" + dataset.id + "/paper-session/position-protection", () => ({
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+    }));
+  }
+
   async function updatePaperOrder(orderId: string, update: import("./replay-chart-shared").OrderUpdate) {
     if (!paperSnapshotRef.current) return false;
     return mutatePaper(paperOrderUrl(dataset.id, orderId), (version) => ({
@@ -598,7 +605,7 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     updateBarCountRecentTradingDays, addEma, requestConfirmation, openStartDialog, closeStartDialog, applyNewReplayStart,
     applyConfirmedAction, confirmationBusy, openCorrectionTarget, openDateDialog, locateReplayDate, prepareSessionSwitch, createPaperAccount,
     onChartDraftChange, submitPaperOrder, cancelEntryCheck, confirmEntryCheck, saveGateConfig, currentGate,
-    gateButton, gateNoticeBlock, updatePaperOrder, cancelPaperOrder, cancelPaperScope, closePaperPosition, createPartialExit, prepareProtectiveEdit,
+    gateButton, gateNoticeBlock, updatePaperOrder, cancelPaperOrder, cancelPaperScope, closePaperPosition, createPartialExit, attachPositionProtection, prepareProtectiveEdit,
     currentBar, revealedCount, replayCount, statusText,
   };
 }

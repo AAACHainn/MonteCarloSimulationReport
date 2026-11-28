@@ -17,6 +17,7 @@ import { loadReplayScope, runWithReplayScope } from "./scope";
 import { GET as progressGET } from "@/app/api/market-datasets/[id]/progress/route";
 import { POST as accountPOST } from "@/app/api/market-datasets/[id]/paper-session/route";
 import { POST as partialExitPOST } from "@/app/api/market-datasets/[id]/paper-session/partial-exits/route";
+import { POST as positionProtectionPOST } from "@/app/api/market-datasets/[id]/paper-session/position-protection/route";
 import { POST as orderPOST } from "@/app/api/market-datasets/[id]/paper-session/orders/route";
 import { DELETE as entryDELETE, PATCH as entryPATCH } from "@/app/api/market-datasets/[id]/paper-journal/entries/[entryId]/route";
 import { POST as advancePOST } from "@/app/api/market-datasets/[id]/replay/advance/route";
@@ -976,6 +977,63 @@ describe("complete replay corrections", () => {
     expect((await snapshot(session.id))!.activeOrders).toHaveLength(0);
     expect((await snapshot(session.id))!.session.netQuantity).toBe(0);
   });
+  it("attaches each missing protection to a pending entry without overwriting the existing side", async () => {
+    const session = await create("LIVE_REPLAY"); await account(session); await advance(session);
+    const initial = (await snapshot(session.id))!;
+    const entry = await orderPOST(request(session, "POST", { side: "BUY", type: "LIMIT", price: 101, quantity: 2, expectedVersion: initial.session.version }), context);
+    expect(entry.status).toBe(201);
+    const pending = (await snapshot(session.id))!.activeOrders[0];
+    const item = { params: Promise.resolve({ id: "shared", orderId: pending.id }) };
+    const amend = async (field: "stopLoss" | "takeProfit", price: number) => amendOrderPATCH(request(session, "PATCH", {
+      attachProtection: field, [field]: price, expectedVersion: (await snapshot(session.id))!.session.version,
+    }), item);
+
+    expect((await amend("stopLoss", 103)).status).toBe(400);
+    expect((await amend("stopLoss", 98)).status).toBe(200);
+    expect((await amend("stopLoss", 99)).status).toBe(409);
+    expect((await amend("takeProfit", 109)).status).toBe(200);
+    expect((await snapshot(session.id))!.activeOrders).toEqual([expect.objectContaining({ id: pending.id, stopLoss: 98, takeProfit: 109 })]);
+
+    const filled = (await advance(session))!;
+    expect(filled.activeOrders).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "STOP", price: 98, quantity: 2, isProtective: true, reduceOnly: true }),
+      expect.objectContaining({ type: "LIMIT", price: 109, quantity: 2, isProtective: true, reduceOnly: true }),
+    ]));
+    expect((await amend("takeProfit", 110)).status).toBe(404);
+  });
+
+  it("attaches full-position protection with version checks and replays it during correction", async () => {
+    const session = await create("LIVE_REPLAY"); await account(session); await advance(session);
+    const attach = (field: "stopLoss" | "takeProfit", price: number, expectedVersion: number) =>
+      positionProtectionPOST(request(session, "POST", { field, price, expectedVersion }), context);
+    const empty = (await snapshot(session.id))!;
+    expect((await attach("takeProfit", 105, empty.session.version)).status).toBe(409);
+    await order(session, "BUY", 2); await advance(session);
+    const open = (await snapshot(session.id))!;
+    expect((await attach("takeProfit", 105, empty.session.version)).status).toBe(409);
+    expect((await attach("stopLoss", 103, open.session.version)).status).toBe(400);
+    expect((await attach("takeProfit", 105, open.session.version)).status).toBe(201);
+    const first = (await snapshot(session.id))!;
+    expect((await attach("takeProfit", 107, first.session.version)).status).toBe(409);
+    expect((await attach("stopLoss", 100, first.session.version)).status).toBe(201);
+    const active = (await snapshot(session.id))!.activeOrders;
+    expect(active).toHaveLength(2);
+    expect(active.every(o => o.quantity === 2 && o.activeFromSequence === 2 && o.isProtective && o.reduceOnly)).toBe(true);
+    expect(active[0].ocoGroupId).toBeTruthy();
+    expect(active[1].ocoGroupId).toBe(active[0].ocoGroupId);
+    const beforeClose = (await advance(session))!;
+    expect(beforeClose.activeOrders).toHaveLength(2);
+    const closed = (await advance(session))!;
+    expect(closed.session.netQuantity).toBe(0);
+    expect(closed.recentFills[0]).toMatchObject({ reason: "TAKE_PROFIT", quantity: 2 });
+    expect(closed.activeOrders).toHaveLength(0);
+    const rewind = await createCorrection(session.id, { requestId: "position-protection", type: "REWIND", targetSequence: 2, expectedVersion: (await loadReplayScope(session.id)).version });
+    await runReplayCorrection(rewind.id);
+    expect(await readCorrection(session.id, rewind.id)).toMatchObject({ status: "READY", error: null });
+    await commitCorrection(session.id, rewind.id);
+    expect((await snapshot(session.id))!.activeOrders).toEqual(beforeClose.activeOrders);
+  });
+
   it("persists independent partial exits, keeps FIFO decisions separate and restores quantity modes during correction", async () => {
     const session = await create("LIVE_REPLAY"); await account(session); await advance(session);
     const initial = (await snapshot(session.id))!;

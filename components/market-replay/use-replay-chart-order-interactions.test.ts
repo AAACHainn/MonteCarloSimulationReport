@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useReplayChartOrderInteractions } from "./use-replay-chart-order-interactions";
-vi.mock("react", () => ({ useEffect: (work: () => unknown) => work() }));
+vi.mock("react", () => ({ useEffect: (work: () => unknown) => work(), useRef: (value: unknown) => ({ current: value }) }));
 
 function setup() {
-  const events = new Map<string, (event: unknown) => void>();
+  const events = new Map<string, (event: unknown) => void | Promise<void>>();
   const keys = new Map<string, (event: unknown) => void>();
   vi.stubGlobal("window", { addEventListener: (name: string, fn: never) => keys.set(name, fn), removeEventListener: vi.fn() });
   const target = { key: "exit", price: 110, kind: "order", field: "price", orderId: "exit", rReference: { side: "BUY", entryPrice: 100, unitRisk: 5 } };
@@ -46,6 +46,51 @@ describe("moving existing order lines", () => {
     expect(s.options()).toEqual({ price: 110, title: "TP1 · 4 份 · 2.00R" });
     expect(s.actions()[0].label).toBe("4 份 · 2.00R");
     expect(s.core.onOrderPriceChangeRef.current).not.toHaveBeenCalled();
+  });
+  it.each([false, new Error("offline")])("restores the confirmed chart and badge price after a failed update (%s)", async (failure) => {
+    const s = setup();
+    if (failure instanceof Error) s.core.onOrderPriceChangeRef.current.mockRejectedValueOnce(failure);
+    else s.core.onOrderPriceChangeRef.current.mockResolvedValueOnce(failure);
+    s.events.get("pointerdown")!(s.event(124));
+    s.events.get("pointermove")!(s.event(134));
+    expect(s.actions()[0].price).toBe(100);
+    await s.events.get("pointerup")!(s.event(134));
+    expect(s.options()).toEqual({ price: 110, title: "TP1 · 4 份 · 2.00R" });
+    expect(s.actions()[0]).toMatchObject({ price: 110, y: 90, label: "4 份 · 2.00R" });
+  });
+  it("keeps a price confirmed by a refreshed order snapshot while the update was in flight", async () => {
+    const s = setup();
+    const result = Promise.withResolvers<boolean>();
+    s.core.onOrderPriceChangeRef.current.mockReturnValueOnce(result.promise);
+    s.events.get("pointerdown")!(s.event(124));
+    s.events.get("pointermove")!(s.event(134));
+    const submission = s.events.get("pointerup")!(s.event(134));
+
+    const confirmed = { ...s.core.lineTargetsRef.current.get("exit")!, price: 115 };
+    s.core.lineTargetsRef.current.set("exit", confirmed);
+    s.line.applyOptions({ price: 115, title: "TP1 · 4 份 · 3.00R" });
+    s.core.setLineActions(actions => actions.map(action => ({ ...action, price: 115, y: 85, label: "4 份 · 3.00R" })));
+    result.resolve(false);
+    await submission;
+
+    expect(s.options().price).toBe(115);
+    expect(s.actions()[0]).toMatchObject({ price: 115, y: 85, label: "4 份 · 3.00R" });
+  });
+  it("leaves a newer preview on the same order intact when an earlier update fails", async () => {
+    const s = setup();
+    const first = Promise.withResolvers<boolean>();
+    s.core.onOrderPriceChangeRef.current.mockReturnValueOnce(first.promise);
+    s.events.get("pointerdown")!(s.event(124));
+    s.events.get("pointermove")!(s.event(134));
+    const submission = s.events.get("pointerup")!(s.event(134));
+
+    s.events.get("pointerdown")!(s.event(124));
+    s.events.get("pointermove")!(s.event(139));
+    first.resolve(false);
+    await submission;
+
+    expect(s.options().price).toBe(95);
+    expect(s.actions()[0].price).toBe(95);
   });
   it("does not move an order when interacting with its TP/SL or settings buttons", () => {
     const s = setup(); s.events.get("pointerdown")!(s.event(124, true)); s.events.get("pointermove")!(s.event(134)); s.events.get("pointerup")!(s.event(134));

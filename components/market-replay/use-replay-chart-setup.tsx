@@ -5,7 +5,7 @@ import { ArrowPrimitive } from "@/lib/market-replay/arrow-primitive";
 import { AbcdPrimitive } from "@/lib/market-replay/abcd-primitive";
 
 import { syncPriceLine } from "@/lib/market-replay/price-lines";
-import { protectiveQuantityMode, protectiveOrderLabel } from "@/lib/paper-trading/protective-orders";
+import { protectiveOrderLabel } from "@/lib/paper-trading/protective-orders";
 import { formatNumber } from "@/lib/format";
 import { canUpdateReplayTail, formatChartTick, chartCandleData as candle, chartVolumeData as volume } from "@/lib/market-replay/chart-data";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -23,7 +23,7 @@ import { ReplayTradeAnnotationPrimitive } from "@/lib/market-replay/trade-annota
 import { BarCountPrimitive } from "@/lib/market-replay/bar-count-primitive";
 import { CandleCountdownPrimitive } from "@/lib/market-replay/candle-countdown-primitive";
 import { calculateRiskSizing, orderTypeForEntry, targetPriceForR } from "@/lib/paper-trading/risk-sizing";
-import { createBracketRReference, protectiveOrderRReference } from "@/lib/paper-trading/line-r-multiple";
+import { createBracketRReference } from "@/lib/paper-trading/line-r-multiple";
 import { useReplayChartEma } from "./use-replay-chart-ema";
 import { chartHiddenSeriesData } from "@/lib/market-replay/chart-hide-after";
 import { DraftOrder, LineTarget, LineAction, sameLineActions, number, orderTypeLabel, bracketPriceLineTitle } from "./replay-chart-shared";
@@ -488,11 +488,10 @@ export function useReplayChartSetup(core: ReturnType<typeof useReplayChartCore>)
       if (order.price !== null) {
         const isStop = order.isProtective && order.type === "STOP";
         const color = isStop ? theme.negative : order.isProtective ? theme.positive : order.side === "BUY" ? theme.buy : theme.sell;
-        const rReference = order.isProtective ? protectiveOrderRReference(paperSnapshot!, order) : null;
         const title = order.isProtective
-          ? (protectiveQuantityMode(order) === "ALL" ? copy.paperTrading.exitAllLabel(formatNumber(order.quantity)) : copy.paperTrading.exitQuantityLabel(formatNumber(order.quantity))) + " · " + bracketPriceLineTitle(rReference, order.price, priceTickSize)
+          ? protectiveOrderLabel(order)
           : copy.paperTrading.orderLine(order.side === "BUY" ? copy.paperTrading.buy : copy.paperTrading.sell, order.type === "LIMIT" ? copy.paperTrading.limit : copy.paperTrading.stop);
-        addLine({ key: order.id, price: order.price, kind: "order", field: "price", orderId: order.id, rReference: rReference ?? undefined }, order.price, color, order.isProtective ? protectiveOrderLabel(order) + " · " + title : title, order.isProtective);
+        addLine({ key: order.id, price: order.price, kind: "order", field: "price", orderId: order.id }, order.price, color, title, order.isProtective);
         addAction({ key: order.id, price: order.price, color, label: order.isProtective ? title : `${title} · ${number(order.quantity)}`, kind: "cancel", orderId: order.id });
       }
       if (!order.isProtective && order.stopLoss !== null) {

@@ -1,7 +1,37 @@
-import type { PaperOrderData, PaperOrderType } from "./types";
+import type { PaperOrderData, PaperOrderType, PaperSessionState } from "./types";
+import { isValidBracket } from "./risk-sizing";
 
 export type ProtectiveQuantityMode = "ALL" | "FIXED";
 export type PartialExitInput = { sourceOrderId: string; price: number; quantity: number };
+export const PROTECTIVE_PRICE_FIELDS = ["takeProfit", "stopLoss"] as const;
+export type ProtectivePriceField = typeof PROTECTIVE_PRICE_FIELDS[number];
+export type PositionProtectionInput = { field: ProtectivePriceField; price: number; expectedVersion: number };
+
+export const protectionOrderType = (field: ProtectivePriceField) => field === "stopLoss" ? "STOP" as const : "LIMIT" as const;
+
+export function canAttachPositionProtection(
+  { netQuantity, averageEntryPrice }: Pick<PaperSessionState, "netQuantity" | "averageEntryPrice">,
+  activeOrders: ReadonlyArray<{ isProtective: boolean; side: string; type: string }>,
+  field: ProtectivePriceField,
+) {
+  const side = netQuantity > 0 ? "SELL" : "BUY";
+  return Math.abs(netQuantity) > 1e-12 && averageEntryPrice !== null
+    && !activeOrders.some(order => order.isProtective && order.side === side && order.type === protectionOrderType(field));
+}
+
+export function canAttachPendingProtection(
+  order: Pick<PaperOrderData, "price" | "stopLoss" | "takeProfit" | "reduceOnly" | "isProtective"> & { status: string; type: string },
+  field: ProtectivePriceField,
+) {
+  return order.status === "PENDING" && order.type !== "MARKET" && order.price !== null
+    && !order.isProtective && !order.reduceOnly && order[field] === null;
+}
+
+export function isValidPendingProtectionPrice(order: PaperOrderData, field: ProtectivePriceField, price: number) {
+  return order.price !== null && canAttachPendingProtection(order, field) && isValidBracket(
+    order.side, order.price, field === "stopLoss" ? price : order.stopLoss, field === "takeProfit" ? price : order.takeProfit,
+  );
+}
 
 /** Generated brackets have an OCO group and cover the remaining net position.
  * Ungrouped protective orders are independent, fixed-quantity exits. This uses
@@ -9,6 +39,20 @@ export type PartialExitInput = { sourceOrderId: string; price: number; quantity:
  */
 export function protectiveQuantityMode(order: Pick<PaperOrderData, "ocoGroupId">): ProtectiveQuantityMode {
   return order.ocoGroupId === null ? "FIXED" : "ALL";
+}
+
+export function estimateProtectiveExit(
+  order: Pick<PaperOrderData, "side" | "quantity" | "ocoGroupId">,
+  { netQuantity, averageEntryPrice }: Pick<PaperSessionState, "netQuantity" | "averageEntryPrice">,
+  exitPrice: number,
+) {
+  const compatible = netQuantity > 0 ? order.side === "SELL" : netQuantity < 0 && order.side === "BUY";
+  const remaining = Math.abs(netQuantity);
+  const requested = protectiveQuantityMode(order) === "ALL" ? remaining : order.quantity;
+  const quantity = compatible ? Math.min(remaining, requested) : 0;
+  if (quantity <= 1e-12 || averageEntryPrice === null) return { quantity, difference: null, pnl: null };
+  const priceChange = exitPrice - averageEntryPrice;
+  return { quantity, difference: Math.abs(priceChange), pnl: priceChange * quantity * Math.sign(netQuantity) };
 }
 
 export function isValidProtectivePrice(netQuantity: number, type: PaperOrderType, price: number, currentPrice: number) {

@@ -2,7 +2,7 @@ import { encodePdfText } from "./pdf-text";
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
 import { copy } from "@/lib/i18n";
-import { formatMoney, formatNumber, formatPercent } from "@/lib/format";
+import { formatJournalTotal, formatNumber, formatPercent } from "@/lib/format";
 import { formatPriceForTick } from "@/lib/market-replay/price-ticks";
 import { formatInterval } from "@/lib/market-replay/types";
 import { formatUtcDateTime, formatUtcOffset } from "@/lib/market-replay/display-timezone";
@@ -66,8 +66,8 @@ export class ReplayPdfDocument {
       [text.trades, text.counts(s.session.totalCount, s.entries.length)],
       [text.filters, s.filterDescription], [text.settings, settings],
       [copy.paperTrading.journalWinRate, formatPercent(s.summary.winRate)],
-      [copy.paperTrading.totalProfit, formatMoney(s.summary.totalProfit, s.session.currency)],
-      [copy.paperTrading.totalLoss, formatMoney(s.summary.totalLoss, s.session.currency)],
+      [copy.paperTrading.totalProfit, formatJournalTotal(s.summary.totalProfit, s.session.currency)],
+      [copy.paperTrading.totalLoss, formatJournalTotal(s.summary.totalLoss, s.session.currency)],
       [copy.paperTrading.actualProfitLossRatio, s.summary.actualProfitLossRatio === null ? copy.common.dash : formatNumber(s.summary.actualProfitLossRatio)],
       [text.includeDetails, o.includeDetails ? selectedDetailColumns(o.detailFieldIds).map((c) => c.label).join(" · ") : text.detailsOff],
       [text.reportTitle, copy.paperTrading.journalGrossPnlDescription + " " + text.snapshotHint + " " + text.context + (this.escapedCharacters ? " " + text.unicodeHint : "")],

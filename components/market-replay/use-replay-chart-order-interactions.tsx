@@ -1,12 +1,23 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { snapPriceToTick } from "@/lib/market-replay/price-ticks";
 import { AbrTooltipState, LineTarget, abrValueAt, bracketPriceLineTitle } from "./replay-chart-shared";
 import type { useReplayChartCore } from "./use-replay-chart-core";
 import type { useReplayChartSetup } from "./use-replay-chart-setup";
 
+type LineDrag = {
+  target: LineTarget;
+  originalPrice: number;
+  previewPrice: number;
+  originalTitle: string | undefined;
+  originalLabel: string | undefined;
+  startY: number;
+  originalCoordinate: number;
+};
+
 export function useReplayChartOrderInteractions(core: ReturnType<typeof useReplayChartCore>, setup: ReturnType<typeof useReplayChartSetup>) {
+  const orderPreviews = useRef(new WeakMap<LineTarget, LineDrag>());
   const {
     containerRef, interactionRef, chartRef, candleRef, priceLinesRef, lineTargetsRef,
     barsRef, measurementArmedRef, drawingToolRef, setContextMenu, setAbrTooltip, measurementRef,
@@ -140,7 +151,7 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
   useEffect(() => {
     const container = containerRef.current; const interaction = interactionRef.current; const series = candleRef.current;
     if (!container || !interaction || !series) return;
-    let dragging: { target: LineTarget; originalPrice: number; previewPrice: number; originalTitle: string | undefined; originalLabel: string | undefined; startY: number; originalCoordinate: number } | null = null;
+    let dragging: LineDrag | null = null;
     const nearestLine = (y: number) => [...lineTargetsRef.current.values()]
       .filter((target) => target.kind !== "draft" || (!entryCheckOpen && !paperBusy))
       .map((target) => ({ target, coordinate: series.priceToCoordinate(target.price) }))
@@ -156,9 +167,11 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
       const candidate = directTarget ? { target: directTarget, coordinate: series.priceToCoordinate(directTarget.price) } : nearestLine(y);
       if (!candidate || candidate.coordinate === null || (!directTarget && Math.abs(Number(candidate.coordinate) - y) > 8)) return;
       event.preventDefault(); setChartCursor("ns-resize"); setContextMenu(null);
+      const previousPreview = orderPreviews.current.get(candidate.target);
       dragging = { target: candidate.target, originalPrice: candidate.target.price, previewPrice: candidate.target.price,
-        originalTitle: priceLinesRef.current.get(candidate.target.key)?.options().title,
-        originalLabel: lineActionsRef.current.find(action => action.key === candidate.target.key)?.label, startY: event.clientY, originalCoordinate: Number(candidate.coordinate) };
+        originalTitle: previousPreview ? previousPreview.originalTitle : priceLinesRef.current.get(candidate.target.key)?.options().title,
+        originalLabel: previousPreview ? previousPreview.originalLabel : lineActionsRef.current.find(action => action.key === candidate.target.key)?.label,
+        startY: event.clientY, originalCoordinate: Number(candidate.coordinate) };
       interaction.setPointerCapture(event.pointerId);
     };
     const move = (event: PointerEvent) => {
@@ -187,7 +200,9 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
           return moveDraftLine(current, field, price);
         });
       } else {
+        if (lineTargetsRef.current.get(target.key) !== target) return;
         activeDrag.previewPrice = price;
+        orderPreviews.current.set(target, activeDrag);
         const rLabel = target.rReference ? bracketPriceLineTitle(target.rReference, price, priceTickSize) : null;
         const quantityPrefix = activeDrag.originalLabel?.split(" · ")[0];
         const label = rLabel && quantityPrefix ? quantityPrefix + " · " + rLabel : rLabel;
@@ -195,20 +210,28 @@ export function useReplayChartOrderInteractions(core: ReturnType<typeof useRepla
         setLineActions((current) => current.map((action) => action.key === target.key ? { ...action, price, y: coordinate, ...(label ? { label } : {}) } : action));
       }
     };
-    const finish = () => {
+    const restoreOrderLine = (value: LineDrag) => {
+      const { target, originalPrice, originalTitle, originalLabel } = value;
+      // A refreshed snapshot rebuilds the targets. A newer drag can also replace this preview.
+      if (lineTargetsRef.current.get(target.key) !== target || orderPreviews.current.get(target) !== value) return;
+      orderPreviews.current.delete(target);
+      priceLinesRef.current.get(target.key)?.applyOptions({ price: originalPrice, title: originalTitle });
+      const coordinate = series.priceToCoordinate(originalPrice);
+      setLineActions(current => current.map(action => action.key === target.key
+        ? { ...action, price: originalPrice, label: originalLabel ?? action.label, y: coordinate === null ? action.y : Number(coordinate) }
+        : action));
+    };
+    const finish = async () => {
       if (!dragging) return;
       const value = dragging; dragging = null; setChartCursor("");
       if (value.target.kind === "order" && value.target.orderId && value.previewPrice !== value.originalPrice) {
-        void onOrderPriceChangeRef.current(value.target.orderId, { [value.target.field]: value.previewPrice });
+        const saved = await onOrderPriceChangeRef.current(value.target.orderId, { [value.target.field]: value.previewPrice }).catch(() => false);
+        if (!saved) restoreOrderLine(value);
       }
     };
     const cancel = () => {
       if (!dragging) return;
-      if (dragging.target.kind === "order") {
-        priceLinesRef.current.get(dragging.target.key)?.applyOptions({ price: dragging.originalPrice, title: dragging.originalTitle });
-        const original = dragging;
-        setLineActions(current => current.map(action => action.key === original.target.key ? { ...action, price: original.originalPrice, label: original.originalLabel ?? action.label } : action));
-      }
+      if (dragging.target.kind === "order") restoreOrderLine(dragging);
       dragging = null; setChartCursor(""); syncLineActionCoordinates();
     };
     const key = (event: KeyboardEvent) => {

@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +14,7 @@ import { snapPriceToTick, isPriceOnTick } from "@/lib/market-replay/price-ticks"
 import { defaultPartialExitQuantity, isValidProtectivePrice, protectiveOrderLabel, protectiveQuantityMode, type ProtectiveQuantityMode } from "@/lib/paper-trading/protective-orders";
 import type { PaperOrderData } from "@/lib/paper-trading/types";
 import type { OrderUpdate } from "./replay-chart-shared";
+import { setProtectiveDisplayField, type ProtectiveDisplayField, type ProtectiveLineDisplay } from "./use-protective-line-display";
 
 type Props = {
   order: PaperOrderData;
@@ -23,12 +25,15 @@ type Props = {
   busy: boolean;
   error: string | null;
   available: boolean;
+  display: ProtectiveLineDisplay;
   onSave: (update: OrderUpdate) => Promise<boolean>;
   onAdd: () => void;
   onClose: () => void;
 };
 
-export function ProtectiveOrderDialog({ order, creating, netQuantity, currentPrice, priceTickSize, busy, error, available, onSave, onAdd, onClose }: Props) {
+const displayFields: ProtectiveDisplayField[] = ["quantity", "risk", "difference", "amount"];
+
+export function ProtectiveOrderDialog({ order, creating, netQuantity, currentPrice, priceTickSize, busy, error, available, display, onSave, onAdd, onClose }: Props) {
   const id = useId();
   const submitting = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -78,6 +83,15 @@ export function ProtectiveOrderDialog({ order, creating, netQuantity, currentPri
           <p className="text-xs text-slate-600 dark:text-secondary-text">{mode === "ALL" ? copy.paperTrading.exitAllHint : copy.paperTrading.exitFixedHint}</p>
         </div>
       </fieldset>
+      {!creating ? <fieldset className="space-y-2 border-t pt-3" aria-describedby={id + "-display-hint"}>
+        <legend className="pr-2 text-sm font-medium">{copy.paperTrading.exitDisplaySettings}</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {displayFields.map((field) => <CheckboxField key={field} checked={display[field]} onChange={(checked) => setProtectiveDisplayField(field, checked)}>
+            {copy.paperTrading.exitDisplayFields[field]}
+          </CheckboxField>)}
+        </div>
+        <p id={id + "-display-hint"} className="text-xs text-slate-600 dark:text-secondary-text">{copy.paperTrading.exitDisplayHint}</p>
+      </fieldset> : null}
       <p id={id + "-error"} role="alert" className="text-sm text-red-700 dark:text-negative">{!available ? copy.paperTrading.exitOrderUnavailable : localError ?? error}</p>
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
         {!creating ? <Button type="button" variant="outline" disabled={locked || !available} onClick={onAdd}><Plus className="h-4 w-4" aria-hidden="true" />{copy.paperTrading.addPartialExit}</Button> : null}

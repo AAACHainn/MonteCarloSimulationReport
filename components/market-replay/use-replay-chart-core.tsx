@@ -43,7 +43,7 @@ export function useReplayChartCore({
   candleCountdownEnabled = false, candleCountdownSeconds = null, playbackActive = false, currentSourceTimestamp = null, sourceIntervalSeconds,
   readOnly = false, observeTrades = false, orderLinesVisible = true, shortcutsActive = true, hiddenAfter: controlledHiddenAfter, onHiddenAfterChange, historicalPlaybackActive = false,
   paperBusy, paperError, onSubmitOrder, onOrderPriceChange,
-  onCancelOrder, onClosePosition, onCreatePartialExit, onPrepareProtectiveEdit, onDraftActiveChange, onDraftIdentityChange, entryCheckOpen = false, onOpenPaperAccount, onVisibleSequenceRangeChange,
+  onCancelOrder, onClosePosition, onCreatePartialExit, onAttachPositionProtection, onPrepareProtectiveEdit, onDraftActiveChange, onDraftIdentityChange, entryCheckOpen = false, onOpenPaperAccount, onVisibleSequenceRangeChange,
   onRewindToBar, rewindRange,
 }: ReplayChartProps) {
   const chartDisplay = useMemo(() => requestedChartDisplay ?? chartDisplayConfig(candlestickStyle), [requestedChartDisplay, candlestickStyle]);
@@ -583,6 +583,6 @@ export function useReplayChartCore({
     volumeVisible, displaySession, barCountSession, barCountRthSession, barCountConfig, paperSnapshot, tradeAnnotations,
     tradeAnnotationsTruncated, focusSequence, tradeAnnotationsVisible, candleCountdownEnabled, candleCountdownSeconds, playbackActive, currentSourceTimestamp,
     setProtectiveEditing, sourceIntervalSeconds, readOnly, paperBusy, paperError, onSubmitOrder, onCancelOrder,
-    onClosePosition, onCreatePartialExit, onPrepareProtectiveEdit, entryCheckOpen, onOpenPaperAccount, onRewindToBar, rewindRange,
+    onClosePosition, onCreatePartialExit, onAttachPositionProtection, onPrepareProtectiveEdit, entryCheckOpen, onOpenPaperAccount, onRewindToBar, rewindRange,
   };
 }

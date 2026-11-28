@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatJournalTotal } from "@/lib/format";
 import { advancePaperTrading } from "./engine";
 import { calculateReplayJournalSummary, calculateReplayJournalTrainingStats, closeLotsFifo, serializeReplayJournalEntry } from "./journal";
 import type { PaperJournalContext, PaperOrderData, PaperPositionLotData, PaperSessionState } from "./types";
@@ -103,6 +104,18 @@ describe("paper replay journal", () => {
       totalLoss: 0,
       actualProfitLossRatio: null,
     });
+  });
+
+  it("distinguishes a small gross loss from zero without rounding the ratio inputs", () => {
+    const summary = calculateReplayJournalSummary([
+      { gainLoss: 0.1, priceTickSize: 0.01, quantity: 0.1 },
+      { gainLoss: -0.01, priceTickSize: 0.01, quantity: 0.1 },
+    ]);
+    expect(formatJournalTotal(summary.totalProfit, "USDT")).toBe("0.01 USDT");
+    expect(formatJournalTotal(summary.totalLoss, "USDT")).toBe("< 0.01 USDT");
+    expect(summary.actualProfitLossRatio).toBeCloseTo(10);
+    expect(formatJournalTotal(0, "USDT")).toBe("0.00 USDT");
+    expect(formatJournalTotal(0.005, "USDT")).toBe("0.01 USDT");
   });
 
   it.each(["MARKET", "LIMIT", "STOP"] as const)("keeps the %s entry order type on a new lot", (type) => {

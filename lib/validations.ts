@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MARKET_CONTEXTS } from "./paper-trading/training-gate";
+import { PROTECTIVE_PRICE_FIELDS } from "./paper-trading/protective-orders";
 import { copy } from "./i18n";
 import {
   deduplicateTagNames,
@@ -180,6 +181,7 @@ export const paperOrderSchema = z.object({
 });
 
 export const paperOrderUpdateSchema = z.object({
+  attachProtection: z.enum(PROTECTIVE_PRICE_FIELDS).optional(),
   quantityMode: z.enum(["ALL", "FIXED"]).optional(),
   quantity: z.coerce.number().finite().positive().max(1_000_000_000_000).optional(),
   price: z.coerce.number().finite().optional(),
@@ -189,13 +191,24 @@ export const paperOrderUpdateSchema = z.object({
   expectedVersion: z.coerce.number().int().positive(),
 }).refine((value) => value.quantityMode !== undefined || value.quantity !== undefined || value.price !== undefined
   || value.stopLoss !== undefined || value.takeProfit !== undefined || value.riskAmount !== undefined,
-copy.paperTrading.orderUpdateRequired);
+copy.paperTrading.orderUpdateRequired).refine((value) => {
+  if (!value.attachProtection) return true;
+  const other = value.attachProtection === "stopLoss" ? "takeProfit" : "stopLoss";
+  return typeof value[value.attachProtection] === "number" && value[other] === undefined && value.price === undefined
+    && value.quantity === undefined && value.quantityMode === undefined && value.riskAmount === undefined;
+}, copy.paperTrading.orderUpdateRequired);
 
 export const MAX_ACTIVE_PROTECTIVE_ORDERS = 100;
 export const paperPartialExitSchema = z.object({
   sourceOrderId: z.string().min(1).max(120),
   price: z.coerce.number().finite().positive(),
   quantity: z.coerce.number().finite().positive().max(1_000_000_000_000),
+  expectedVersion: z.coerce.number().int().positive(),
+}).strict();
+
+export const paperPositionProtectionSchema = z.object({
+  field: z.enum(PROTECTIVE_PRICE_FIELDS),
+  price: z.coerce.number().finite().positive(),
   expectedVersion: z.coerce.number().int().positive(),
 }).strict();
 

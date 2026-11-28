@@ -27,7 +27,7 @@ import { PdfExportButton } from "@/components/market-replay/pdf-export-button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { ReviewEditorDialog } from "@/components/market-replay/review-editor-dialog";
 import { limitReview } from "@/lib/paper-trading/review-templates";
-import { formatMoney, formatNumber, formatPercent } from "@/lib/format";
+import { formatJournalTotal, formatNumber, formatPercent } from "@/lib/format";
 import { copy } from "@/lib/i18n";
 import { replayJournalTradeHref } from "@/lib/paper-trading/journal-links";
 import { formatInterval } from "@/lib/market-replay/types";
@@ -197,12 +197,12 @@ export function PaperJournalTable({
             <div className="grid grid-cols-2 gap-4">
               <JournalStatValue
                 label={copy.paperTrading.totalProfit}
-                value={selectedSession ? formatMoney(summary.totalProfit, selectedSession.currency) : formatNumber(summary.totalProfit)}
+                value={formatJournalTotal(summary.totalProfit, selectedSession?.currency)}
                 valueClassName={summary.totalProfit > 0 ? "text-emerald-700 dark:text-positive" : undefined}
               />
               <JournalStatValue
                 label={copy.paperTrading.totalLoss}
-                value={selectedSession ? formatMoney(summary.totalLoss, selectedSession.currency) : formatNumber(summary.totalLoss)}
+                value={formatJournalTotal(summary.totalLoss, selectedSession?.currency)}
                 valueClassName={summary.totalLoss > 0 ? "text-red-700 dark:text-negative" : undefined}
               />
             </div>

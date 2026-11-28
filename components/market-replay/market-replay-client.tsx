@@ -176,7 +176,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
     updateBarCountRecentTradingDays, addEma, requestConfirmation, openStartDialog, closeStartDialog, applyNewReplayStart,
     applyConfirmedAction, confirmationBusy, openCorrectionTarget, openDateDialog, locateReplayDate, prepareSessionSwitch, createPaperAccount,
     onChartDraftChange, submitPaperOrder, cancelEntryCheck, confirmEntryCheck, saveGateConfig, currentGate,
-    gateButton, gateNoticeBlock, updatePaperOrder, cancelPaperOrder, cancelPaperScope, closePaperPosition, createPartialExit, prepareProtectiveEdit,
+    gateButton, gateNoticeBlock, updatePaperOrder, cancelPaperOrder, cancelPaperScope, closePaperPosition, createPartialExit, attachPositionProtection, prepareProtectiveEdit,
     currentBar, revealedCount, replayCount, statusText,
   } = useReplayActions(core, drawingWindow, engine, flushPaneEdits);
   useDrawingStyleShortcuts({ drawings: visibleDrawings, selectedDrawingId, drawingTool, scope: drawingWriteScope, active: activePane === 1,
@@ -486,6 +486,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
             onCancelOrder={cancelPaperOrder}
             onClosePosition={closePaperPosition}
             onCreatePartialExit={createPartialExit}
+            onAttachPositionProtection={attachPositionProtection}
             onPrepareProtectiveEdit={prepareProtectiveEdit}
             onDraftActiveChange={setDraftActive}
             onDraftIdentityChange={onChartDraftChange}

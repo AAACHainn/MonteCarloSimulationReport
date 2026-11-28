@@ -21,6 +21,13 @@ export function formatNumber(value: number) {
   }).format(value);
 }
 
+export function formatJournalTotal(value: number, currency?: string) {
+  const belowDisplayPrecision = value > 0 && value < 0.005;
+  const amount = belowDisplayPrecision ? 0.01 : value;
+  const formatted = currency ? formatMoney(amount, currency) : formatNumber(amount);
+  return belowDisplayPrecision ? `< ${formatted}` : formatted;
+}
+
 export function formatQuantity(value: number) {
   return new Intl.NumberFormat(defaultLocale, { maximumFractionDigits: 8 }).format(value);
 }

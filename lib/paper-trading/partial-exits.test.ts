@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { advancePaperTrading, closePaperTradingAtCurrentPrice } from "./engine";
 import { derivePaperTradeTransitions, reduceRecentPaperTrades } from "./reducers";
-import { defaultPartialExitQuantity, isValidProtectivePrice, nextPartialExitNumber, protectiveOrderLabel, protectiveQuantityMode } from "./protective-orders";
+import { defaultPartialExitQuantity, estimateProtectiveExit, isValidProtectivePrice, nextPartialExitNumber, protectiveOrderLabel, protectiveQuantityMode } from "./protective-orders";
 import type { PaperOrderData, PaperSessionState } from "./types";
 
 const state: PaperSessionState = { id: "s", datasetId: "d", initialCapital: 10000, currency: "USD", commissionBps: 0, slippageBps: 0,
@@ -17,6 +17,21 @@ let id = 0;
 const run = (orders: PaperOrderData[], overrides = {}, session = state) => advancePaperTrading({ state: session, orders, bar: { ...bar, ...overrides }, makeId: () => "generated-" + ++id });
 
 describe("independent partial protective exits", () => {
+  it("estimates each protective line using the position basis and its executable quantity", () => {
+    const main = order("main-tp", "LIMIT", 110, 10);
+    const fixed = order("partial_sl_1_a", "STOP", 95, 2, null);
+    const remainder = { ...state, netQuantity: 3 };
+    expect(estimateProtectiveExit(main, remainder, 110)).toEqual({ quantity: 3, difference: 10, pnl: 30 });
+    expect(estimateProtectiveExit(fixed, remainder, 95)).toEqual({ quantity: 2, difference: 5, pnl: -10 });
+    expect(estimateProtectiveExit(fixed, { ...remainder, netQuantity: 1 }, 95)).toMatchObject({ quantity: 1, pnl: -5 });
+    expect(estimateProtectiveExit(fixed, remainder, 105)).toMatchObject({ pnl: 10 });
+
+    const short = { ...remainder, netQuantity: -3 };
+    expect(estimateProtectiveExit({ ...fixed, side: "BUY" }, short, 105)).toMatchObject({ quantity: 2, pnl: -10 });
+    expect(estimateProtectiveExit({ ...main, side: "BUY" }, short, 90)).toMatchObject({ quantity: 3, pnl: 30 });
+    expect(estimateProtectiveExit(fixed, short, 105)).toEqual({ quantity: 0, difference: null, pnl: null });
+  });
+
   it("keeps both main exits alive after a partial target fills", () => {
     const result = run([order("main-tp", "LIMIT", 120), order("main-sl", "STOP", 90), order("partial_tp_1_a", "LIMIT", 110, 5, null)]);
     expect(result.fills).toHaveLength(1);

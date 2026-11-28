@@ -10,7 +10,7 @@ import { getPaperSessionSnapshot, serializePaperOrder } from "@/lib/paper-tradin
 import { calculateRiskSizing, isValidBracket } from "@/lib/paper-trading/risk-sizing";
 import { isPriceOnTick } from "@/lib/market-replay/price-ticks";
 import { paperOrderUpdateSchema } from "@/lib/validations";
-import { isValidProtectivePrice, protectiveQuantityMode } from "@/lib/paper-trading/protective-orders";
+import { canAttachPendingProtection, isValidProtectivePrice, protectiveQuantityMode } from "@/lib/paper-trading/protective-orders";
 import type { PaperOrderData } from "@/lib/paper-trading/types";
 import { assertPropTradingAvailable, observePropOperation } from "@/lib/prop-practice/service";
 
@@ -29,9 +29,15 @@ async function handlePATCH(request: Request, context: RouteContext) {
     const [order, progress, dataset] = await Promise.all([
       tx.paperOrder.findFirst({ where: { id: storageId(orderId), sessionId: session.id, status: "PENDING" } }),
       tx.replayProgress.findFirst({ where: progressWhere(id) }),
-      tx.marketDataset.findUnique({ where: { id }, select: { priceTickSize: true } }),
+      tx.marketDataset.findUnique({ where: { id }, select: { priceTickSize: true, barCount: true } }),
     ]);
     if (!order || !progress || !dataset) return { status: 404, error: copy.paperTrading.orderNotFound };
+    if (parsed.data.attachProtection) {
+      if (!canAttachPendingProtection(order, parsed.data.attachProtection)) {
+        return { status: 409, error: copy.paperTrading.attachProtectionUnavailable };
+      }
+      if (progress.currentSequence >= dataset.barCount - 1) return { status: 400, error: copy.paperTrading.noNextBar };
+    }
     if (parsed.data.price !== undefined && order.type === "MARKET") return { status: 400, error: copy.paperTrading.orderUpdateRequired };
     const prices = [parsed.data.price, parsed.data.stopLoss, parsed.data.takeProfit].filter((value): value is number => value !== null && value !== undefined);
     if (prices.some((price) => !isPriceOnTick(price, dataset.priceTickSize))) {
