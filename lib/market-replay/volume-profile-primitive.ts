@@ -114,7 +114,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
           const price = prices[name];
           const y = attached.series.priceToCoordinate(price);
           if (y === null || y < 0 || y > height) continue;
-          context.globalAlpha = 1;
+          context.globalAlpha = line.opacity / 100;
           context.strokeStyle = line.color ?? (name === "poc" ? this.theme.selection : this.theme.text);
           context.lineWidth = line.width;
           context.setLineDash(line.pattern === "DASHED" ? [3, 3] : line.pattern === "DOTTED" ? [1, 2] : []);

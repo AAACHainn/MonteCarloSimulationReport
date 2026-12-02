@@ -6,9 +6,15 @@ import {
   defaultVolumeProfilePreferences, parseVolumeProfilePreferences, profileDisplayRanges, profileSessionBounds,
   visibleProfileSessions, volumeProfileAccumulator, volumeProfileQuerySchema, volumeProfileValueArea, volumeProfileViewRanges,
 } from "./volume-profile";
-import { DEFAULT_VOLUME_PROFILE_STYLE } from "./volume-profile-style";
+import { DEFAULT_VOLUME_PROFILE_STYLE, volumeProfileStyleSchema } from "./volume-profile-style";
 
 describe("volume by price", () => {
+  it("uses full opacity for previously saved line settings and validates new percentages", () => {
+    const { opacity, ...legacyLine } = DEFAULT_VOLUME_PROFILE_STYLE.poc;
+    expect(volumeProfileStyleSchema.parse({ ...DEFAULT_VOLUME_PROFILE_STYLE, poc: legacyLine }).poc.opacity).toBe(opacity);
+    expect(volumeProfileStyleSchema.parse({ ...DEFAULT_VOLUME_PROFILE_STYLE, poc: { ...legacyLine, opacity: 0 } }).poc.opacity).toBe(0);
+    expect(volumeProfileStyleSchema.safeParse({ ...DEFAULT_VOLUME_PROFILE_STYLE, poc: { ...legacyLine, opacity: 101 } }).success).toBe(false);
+  });
   it("uses the chosen row budget and changes value-area coverage without rebinning", () => {
     const make = (rows: number) => {
       const accumulator = volumeProfileAccumulator(0, 1599, 1, rows);

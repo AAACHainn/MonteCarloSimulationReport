@@ -159,7 +159,7 @@ describe("volume profile with the actual SQLite reader", () => {
     expect((await historyChange(null, drawing)).status).toBe(200);
     expect(await (await listDrawings(new Request(url, { headers }), context)).json()).toMatchObject({ drawings: [{ id: drawing.id }] });
     const style = { ...DEFAULT_VOLUME_PROFILE_STYLE, rows: 80, valueAreaPercent: 82, widthPercent: 70, barColor: "#123456",
-      val: { ...DEFAULT_VOLUME_PROFILE_STYLE.val, visible: false } };
+      val: { ...DEFAULT_VOLUME_PROFILE_STYLE.val, visible: false, opacity: 42 } };
     const styled = await editDrawing(new Request(url, { method: "PATCH", headers, body: JSON.stringify({ style }) }), item);
     expect(styled.status).toBe(200);
     const result = await styled.json();
