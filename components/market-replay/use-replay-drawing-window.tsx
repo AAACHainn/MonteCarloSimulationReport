@@ -1,5 +1,6 @@
 "use client";
 import { isArrowDrawing, isArrowDrawingType, type AbcdGeometry, type ArrowDrawingType, type ArrowGeometry } from "@/lib/market-replay/chart-drawings";
+import { DEFAULT_VOLUME_PROFILE_STYLE } from "@/lib/market-replay/volume-profile-style";
 
 import type { ReplayViewportSnapshot } from "@/lib/market-replay/chart-range";
 import { canReuseAnnotations } from "@/lib/market-replay/advance-display";
@@ -97,6 +98,7 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
     const now = new Date().toISOString();
     const style = isArrowDrawingType(type) ? { ...arrowPreferences[type].defaultStyle }
       : type === "AB_CD" ? cloneFibonacciStyle(abcdPreferences.defaultStyle)
+      : type === "FIXED_VOLUME_PROFILE" ? DEFAULT_VOLUME_PROFILE_STYLE
       : type === DRAWING_TYPE_RECTANGLE ? { ...defaultRectangleStyle } : type === DRAWING_TYPE_TREND_LINE
       ? { ...defaultTrendLineStyle }
       : cloneFibonacciStyle(defaultFibonacciStyle);
@@ -223,6 +225,7 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
     setSelectedDrawingId(id);
     if (drawing.type === DRAWING_TYPE_TEXT) { openTextDrawing(drawing, inlineText); return; }
     if (drawing.type === DRAWING_TYPE_RECTANGLE) { setRectangleStyleId(id); return; }
+    if (drawing.type === "FIXED_VOLUME_PROFILE") { setStyleDraft(null); setStyleDrawingId(id); return; }
     if (isArrowDrawing(drawing)) { setArrowStyleId(id); return; }
     setStyleDrawingId(id);
     setStyleDraft(drawing.type === DRAWING_TYPE_TREND_LINE

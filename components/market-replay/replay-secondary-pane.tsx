@@ -11,6 +11,8 @@ import { cloneChartDisplay, type ChartDisplayConfig } from "@/lib/market-replay/
 import type { ChartHideAfter } from "@/lib/market-replay/chart-hide-after";
 import type { ReplayViewportApi, ReplayViewportSnapshot } from "@/lib/market-replay/chart-range";
 import { drawingStyleMatchesType, isArrowDrawing, type DrawingGeometry, type DrawingTool, type MarketDrawing, type MarketDrawingStyle } from "@/lib/market-replay/chart-drawings";
+import { DEFAULT_VOLUME_PROFILE_STYLE } from "@/lib/market-replay/volume-profile-style";
+import { FixedVolumeProfileSettings } from "./volume-profile-style-fields";
 import { drawingDeleteLabel, drawingObjectName, drawingSettingsLabel } from "@/lib/market-replay/drawing-presentation";
 import { isValidBarCountInterval, isValidBarCountRecentTradingDays } from "@/lib/market-replay/bar-count";
 import { DEFAULT_EMA_LINE_STYLE, DEFAULT_EMA_LINE_WIDTH } from "@/lib/market-replay/ema-style";
@@ -219,7 +221,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
   async function create(type: MarketDrawing["type"], geometry: DrawingGeometry) {
     const styles = { TREND_LINE: core.defaultTrendLineStyle, RECTANGLE: core.defaultRectangleStyle, FIB_RETRACEMENT: core.defaultFibonacciStyle,
       AB_CD: core.abcdPreferences.defaultStyle, ARROW_UP: core.arrowPreferences.ARROW_UP.defaultStyle,
-      ARROW_DOWN: core.arrowPreferences.ARROW_DOWN.defaultStyle, TEXT: core.defaultTextStyle };
+      ARROW_DOWN: core.arrowPreferences.ARROW_DOWN.defaultStyle, TEXT: core.defaultTextStyle, FIXED_VOLUME_PROFILE: DEFAULT_VOLUME_PROFILE_STYLE };
     const drawing = await state.create({ datasetId: core.dataset.id, pane, type, geometry, style: styles[type] } as Parameters<typeof state.create>[0]);
     if (drawing) select(drawing.id);
   }
@@ -236,6 +238,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
     if (!drawing) return;
     select(id);
     if (drawing.type === "TEXT") { text.open(drawing, inline); return; }
+    if (drawing.type === "FIXED_VOLUME_PROFILE") setLineStyle(null);
     setStyleId(id);
     if (drawing.type === "TREND_LINE" || drawing.type === "FIB_RETRACEMENT" || drawing.type === "AB_CD") {
       setLineStyle(cloneLineDrawingStyle(drawing.style));
@@ -322,6 +325,9 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
         emaEnabled={prefs.chartVisibility.indicators && prefs.emaEnabled} emaIndicators={prefs.emaIndicators}
         abrEnabled={prefs.chartVisibility.indicators && prefs.abrEnabled} abrLength={prefs.abrLength}
         volumeVisible={prefs.chartVisibility.indicators && prefs.volumeVisible}
+        volumeProfile={prefs.chartVisibility.indicators ? prefs.volumeProfile.value : undefined}
+        volumeProfileRevealEnd={historical?.end}
+        volumeProfileVersion={core.dataset.dataVersion}
         candleCountdownEnabled={prefs.chartVisibility.indicators && prefs.candleCountdownEnabled && (!historical || historical.countdownSeconds !== null)}
         candleCountdownSeconds={historical?.countdownSeconds}
         paperSnapshot={live?.paperSnapshot ?? null} orderLinesVisible={prefs.chartVisibility.orderLines} paperBusy={false} paperError={null}
@@ -374,6 +380,8 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
       onAdopt={text.adopt} register={text.register} isCurrent={text.guard()} templates={core.textTemplates} onTemplatesChange={core.setTextTemplates}
       onPreview={text.preview} onClose={text.close} onRemove={state.removeText}
       onSave={async (...args) => { const drawing = await state.saveText(...args); select(drawing.id); core.setDefaultTextStyle(drawing.style); return drawing; }} /> : null}
+    {styleDrawing?.type === "FIXED_VOLUME_PROFILE" && <FixedVolumeProfileSettings key={styleDrawing.id} style={styleDrawing.style}
+      onClose={closeDrawing} onSave={(style) => state.update(styleDrawing.id, { style })} />}
     {styleDrawing && isArrowDrawing(styleDrawing) ? <ArrowSettingsDialog key={styleDrawing.id} drawing={styleDrawing}
       templates={core.arrowPreferences[styleDrawing.type].templates}
       onTemplatesChange={templates => core.setArrowPreferences(current => ({ ...current, [styleDrawing.type]: { ...current[styleDrawing.type], templates } }))}
@@ -400,6 +408,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
     <IndicatorSettingsDialog open={showIndicators} onClose={() => { setShowIndicators(false); setIndicatorError(null); }}
       candleCountdown={{ enabled: prefs.candleCountdownEnabled, onChange: prefs.setCandleCountdownEnabled }}
       volumeVisible={prefs.volumeVisible} onVolumeVisibleChange={prefs.setVolumeVisible}
+      volumeProfile={prefs.volumeProfile}
       barCountConfig={prefs.barCountConfig} setBarCountConfig={prefs.setBarCountConfig}
       onBarCountRecentTradingDaysChange={recentTradingDays => {
         if (!isValidBarCountRecentTradingDays(recentTradingDays)) return false;

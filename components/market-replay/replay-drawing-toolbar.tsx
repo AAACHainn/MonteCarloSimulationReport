@@ -2,12 +2,12 @@
 
 import { useId, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowBigDown, ArrowBigUp, ListTree, Maximize, Minimize, Ruler, Square, Type, Waypoints, Undo2, Redo2 } from "lucide-react";
+import { ArrowBigDown, ArrowBigUp, ChartBar, ListTree, Maximize, Minimize, Ruler, Square, Type, Waypoints, Undo2, Redo2 } from "lucide-react";
 import type { useDrawingCommands } from "./use-drawing-commands";
 import { Button } from "@/components/ui/button";
 import { copy } from "@/lib/i18n";
 import { DRAWING_TYPE_ABCD, DRAWING_TYPE_ARROW_DOWN, DRAWING_TYPE_ARROW_UP, DRAWING_TYPE_FIB_RETRACEMENT,
-  DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_TREND_LINE, type DrawingTool } from "@/lib/market-replay/chart-drawings";
+  DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_VOLUME_PROFILE, type DrawingTool } from "@/lib/market-replay/chart-drawings";
 import { useReplayShortcuts } from "./use-replay-shortcuts";
 import { ReplayCursorMenu } from "./replay-cursor-menu";
 import { FibonacciToolIcon, TrendLineToolIcon, replayToolButtonColors } from "./replay-toolbar-icons";
@@ -56,6 +56,7 @@ export function ReplayDrawingToolbar({ cursorMode, onCursorChange, drawingTool, 
     { type: DRAWING_TYPE_FIB_RETRACEMENT, label: copy.marketReplay.fibonacciRetracement, hint: shortcuts.fibonacciRetracement, shortcut: "Alt+F", icon: <FibonacciToolIcon /> },
     { type: DRAWING_TYPE_ABCD, label: copy.marketReplay.abcd, hint: shortcuts.abcd, shortcut: "Alt+W", icon: <Waypoints className="h-[18px] w-[18px]" aria-hidden="true" /> },
     { type: DRAWING_TYPE_RECTANGLE, label: copy.marketReplay.rectangle, hint: shortcuts.rectangle, shortcut: "Shift+R", icon: <Square className="h-[18px] w-[18px]" aria-hidden="true" /> },
+    { type: DRAWING_TYPE_VOLUME_PROFILE, label: copy.marketReplay.volumeProfile.fixed, hint: copy.marketReplay.volumeProfile.picking, icon: <ChartBar className="h-[18px] w-[18px]" aria-hidden="true" /> },
     { type: DRAWING_TYPE_TEXT, label: copy.marketReplay.textTool, hint: copy.marketReplay.textShortcut, shortcut: "Shift+T", icon: <Type className="h-[18px] w-[18px]" aria-hidden="true" /> },
   ];
   return <nav aria-label={copy.marketReplay.drawingTools} className="flex w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r bg-white dark:bg-card py-2">

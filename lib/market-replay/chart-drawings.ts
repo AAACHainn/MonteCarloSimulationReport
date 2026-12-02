@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_VOLUME_PROFILE_STYLE, volumeProfileStyleSchema, type VolumeProfileStyle } from "./volume-profile-style";
 import { drawingTimelineLocator, type DrawingTimelineLocator } from "./drawing-timeline";
 import {
   AggregationCalendar,
@@ -12,8 +13,9 @@ export const DRAWING_TYPE_TEXT = "TEXT" as const;
 export const DRAWING_TYPE_ARROW_UP = "ARROW_UP" as const;
 export const DRAWING_TYPE_ARROW_DOWN = "ARROW_DOWN" as const;
 export const DRAWING_TYPE_ABCD = "AB_CD" as const;
+export const DRAWING_TYPE_VOLUME_PROFILE = "FIXED_VOLUME_PROFILE" as const;
 export const TREND_LINE_STYLES = ["SOLID", "DASHED", "DOTTED"] as const;
-export const DRAWING_TYPES = [DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_FIB_RETRACEMENT, DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_ARROW_UP, DRAWING_TYPE_ARROW_DOWN, DRAWING_TYPE_ABCD] as const;
+export const DRAWING_TYPES = [DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_FIB_RETRACEMENT, DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_ARROW_UP, DRAWING_TYPE_ARROW_DOWN, DRAWING_TYPE_ABCD, DRAWING_TYPE_VOLUME_PROFILE] as const;
 
 export type DrawingType = (typeof DRAWING_TYPES)[number];
 export type DrawingTool = DrawingType;
@@ -141,10 +143,11 @@ export const DEFAULT_TEXT_STYLE: TextDrawingStyle = {
   borderEnabled: false, borderColor: "#2962FF", wrapEnabled: true, wrapWidth: 240,
 };
 export function normalizeDrawingText(text: string) { return text.replace(/\r\n?/g, "\n"); }
-export type TwoPointDrawing = TrendLineDrawing | FibonacciRetracementDrawing | RectangleDrawing;
+export type FixedVolumeProfileDrawing = Omit<TrendLineDrawing, "type" | "style"> & { type: typeof DRAWING_TYPE_VOLUME_PROFILE; style: VolumeProfileStyle };
+export type TwoPointDrawing = TrendLineDrawing | FibonacciRetracementDrawing | RectangleDrawing | FixedVolumeProfileDrawing;
 export type MarketDrawing = TwoPointDrawing | TextDrawing | ArrowDrawing | AbcdDrawing;
 export type DrawingGeometry = TrendLineGeometry | TextGeometry | ArrowGeometry | AbcdGeometry;
-export type MarketDrawingStyle = TrendLineStyle | FibonacciRetracementStyle | RectangleStyle | TextDrawingStyle | ArrowStyle;
+export type MarketDrawingStyle = TrendLineStyle | FibonacciRetracementStyle | RectangleStyle | TextDrawingStyle | ArrowStyle | VolumeProfileStyle;
 type NewDrawing<T> = T extends MarketDrawing ? Omit<T, "id" | "createdAt" | "updatedAt"> : never;
 export type NewMarketDrawing = NewDrawing<MarketDrawing>;
 export function twoPointDrawingInput(datasetId: string, type: TwoPointDrawingTool, geometry: TrendLineGeometry,
@@ -152,6 +155,7 @@ export function twoPointDrawingInput(datasetId: string, type: TwoPointDrawingToo
   const base = { datasetId, geometry };
   switch (type) {
     case "RECTANGLE": return { ...base, type, style: { ...styles.rectangle } };
+    case "FIXED_VOLUME_PROFILE": return { ...base, type, style: DEFAULT_VOLUME_PROFILE_STYLE };
     case "TREND_LINE": return { ...base, type, style: { ...styles.trend } };
     case "FIB_RETRACEMENT": return { ...base, type, style: { ...styles.fibonacci, levels: styles.fibonacci.levels.map(level => ({ ...level })) } };
   }
@@ -260,6 +264,25 @@ export const trendLineGeometrySchema = z.object({
   start: drawingAnchorSchema,
   end: drawingAnchorSchema,
 }).strict();
+export function validFixedVolumeProfileGeometry(geometry: TrendLineGeometry) {
+  return geometry.start.sourceSequence !== null && geometry.end.sourceSequence !== null
+    && geometry.start.sourceSequence <= geometry.end.sourceSequence;
+}
+
+export function fixedVolumeProfileGeometry(a: AggregatedMarketBarData, b: AggregatedMarketBarData): TrendLineGeometry {
+  const [left, right] = a.firstSequence <= b.firstSequence ? [a, b] : [b, a];
+  return {
+    start: { timestamp: left.timestamp, sourceSequence: left.firstSequence, price: 0 },
+    end: { timestamp: new Date(Date.parse(right.bucketEnd) - 1).toISOString(), sourceSequence: right.lastSequence, price: 0 },
+  };
+}
+export function resizeFixedVolumeProfileGeometry(geometry: TrendLineGeometry, part: "start" | "end", bar: AggregatedMarketBarData): TrendLineGeometry {
+  const replacement = fixedVolumeProfileGeometry(bar, bar);
+  if (part === "start") return bar.firstSequence <= geometry.end.sourceSequence!
+    ? { start: replacement.start, end: geometry.end } : { start: geometry.end, end: replacement.end };
+  return bar.lastSequence >= geometry.start.sourceSequence!
+    ? { start: geometry.start, end: replacement.end } : { start: replacement.start, end: geometry.start };
+}
 
 export const trendLineStyleSchema = z.object({
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -269,6 +292,7 @@ export const trendLineStyleSchema = z.object({
   showStartPrice: z.boolean(),
   showEndPrice: z.boolean(),
 }).strict();
+const storedVolumeProfileStyleSchema = z.union([volumeProfileStyleSchema, trendLineStyleSchema.transform(() => DEFAULT_VOLUME_PROFILE_STYLE)]);
 
 export const rectangleStyleSchema = z.object({
   fillColor: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -341,6 +365,9 @@ export const fibonacciRetracementPreferencesSchema = z.object({
 }).strict();
 
 export const createMarketDrawingSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal(DRAWING_TYPE_VOLUME_PROFILE), clientId: z.string().uuid().optional(),
+    geometry: trendLineGeometrySchema.refine(validFixedVolumeProfileGeometry),
+    style: storedVolumeProfileStyleSchema.default(DEFAULT_VOLUME_PROFILE_STYLE) }).strict(),
   z.object({ type: z.literal(DRAWING_TYPE_ABCD), clientId: z.string().uuid().optional(), geometry: abcdGeometrySchema,
     style: fibonacciRetracementStyleSchema.default(DEFAULT_ABCD_STYLE) }).strict(),
   z.object({ type: z.literal(DRAWING_TYPE_ARROW_UP), clientId: z.string().uuid().optional(), geometry: arrowGeometrySchema,
@@ -371,7 +398,7 @@ export const createMarketDrawingSchema = z.discriminatedUnion("type", [
 
 export const updateMarketDrawingSchema = z.object({
   geometry: z.union([trendLineGeometrySchema, textGeometrySchema, arrowGeometrySchema, abcdGeometrySchema]).optional(),
-  style: z.union([trendLineStyleSchema, fibonacciRetracementStyleSchema, rectangleStyleSchema, textDrawingStyleSchema, arrowStyleSchema]).optional(),
+  style: z.union([volumeProfileStyleSchema, trendLineStyleSchema, fibonacciRetracementStyleSchema, rectangleStyleSchema, textDrawingStyleSchema, arrowStyleSchema]).optional(),
 }).strict().refine((value) => value.geometry !== undefined || value.style !== undefined);
 
 type StoredDrawing = {
@@ -400,6 +427,8 @@ export function serializeMarketDrawing(record: StoredDrawing): MarketDrawing {
   if (record.type === DRAWING_TYPE_TEXT) return { ...base, type: DRAWING_TYPE_TEXT,
     geometry: textGeometrySchema.parse(JSON.parse(record.geometry)), style: textDrawingStyleSchema.parse(JSON.parse(record.style)) };
   const geometry = trendLineGeometrySchema.parse(JSON.parse(record.geometry));
+  if (record.type === DRAWING_TYPE_VOLUME_PROFILE) return { ...base, geometry, type: DRAWING_TYPE_VOLUME_PROFILE,
+    style: storedVolumeProfileStyleSchema.parse(JSON.parse(record.style)) };
   if (record.type === DRAWING_TYPE_TREND_LINE) return {
     ...base,
     geometry,
@@ -450,6 +479,7 @@ export function drawingStyleMatchesType(type: DrawingType, style: MarketDrawingS
   if (isArrowDrawingType(type)) return arrowStyleSchema.safeParse(style).success;
   if (type === DRAWING_TYPE_TEXT) return textDrawingStyleSchema.safeParse(style).success;
   if (type === DRAWING_TYPE_RECTANGLE) return rectangleStyleSchema.safeParse(style).success;
+  if (type === DRAWING_TYPE_VOLUME_PROFILE) return volumeProfileStyleSchema.safeParse(style).success;
   return type === DRAWING_TYPE_TREND_LINE
     ? trendLineStyleSchema.safeParse(style).success
     : fibonacciRetracementStyleSchema.safeParse(style).success;
@@ -461,6 +491,7 @@ export function drawingGeometryMatchesType(type: string, geometry: DrawingGeomet
   if (isArrowDrawingType(type)) return arrowGeometrySchema.safeParse(geometry).success;
   if (type === DRAWING_TYPE_TEXT) return textGeometrySchema.safeParse(geometry).success;
   const result = trendLineGeometrySchema.safeParse(geometry);
+  if (type === DRAWING_TYPE_VOLUME_PROFILE) return result.success && validFixedVolumeProfileGeometry(result.data);
   return result.success && (type !== DRAWING_TYPE_RECTANGLE || isValidRectangleGeometry(result.data));
 }
 

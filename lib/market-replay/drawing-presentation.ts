@@ -3,6 +3,7 @@ import type { MarketDrawing } from "./chart-drawings";
 
 export function drawingObjectName(drawing: MarketDrawing, index: number) {
   switch (drawing.type) {
+    case "FIXED_VOLUME_PROFILE": return copy.marketReplay.volumeProfile.objectName(index);
     case "AB_CD": return copy.marketReplay.abcdObjectName(index);
     case "ARROW_UP": return copy.marketReplay.arrowUpObjectName(index);
     case "ARROW_DOWN": return copy.marketReplay.arrowDownObjectName(index);
@@ -14,6 +15,7 @@ export function drawingObjectName(drawing: MarketDrawing, index: number) {
 }
 export function drawingObjectColor(drawing: MarketDrawing) {
   switch (drawing.type) {
+    case "FIXED_VOLUME_PROFILE": return undefined;
     case "ARROW_UP": case "ARROW_DOWN": case "TEXT": case "TREND_LINE": return drawing.style.color;
     case "RECTANGLE": return drawing.style.fillColor;
     case "AB_CD": case "FIB_RETRACEMENT": return drawing.style.singleColor ?? drawing.style.levels.find(level => level.enabled)?.color;
@@ -21,6 +23,7 @@ export function drawingObjectColor(drawing: MarketDrawing) {
 }
 export function drawingSettingsLabel(drawing: MarketDrawing) {
   switch (drawing.type) {
+    case "FIXED_VOLUME_PROFILE": return copy.marketReplay.volumeProfile.fixedSettings;
     case "AB_CD": return copy.marketReplay.abcdSettings;
     case "ARROW_UP": return copy.marketReplay.arrowUpSettings;
     case "ARROW_DOWN": return copy.marketReplay.arrowDownSettings;
@@ -32,6 +35,7 @@ export function drawingSettingsLabel(drawing: MarketDrawing) {
 }
 export function drawingDeleteLabel(drawing: MarketDrawing) {
   switch (drawing.type) {
+    case "FIXED_VOLUME_PROFILE": return copy.marketReplay.volumeProfile.remove;
     case "AB_CD": return copy.marketReplay.abcdDelete;
     case "ARROW_UP": return copy.marketReplay.arrowUpDelete;
     case "ARROW_DOWN": return copy.marketReplay.arrowDownDelete;

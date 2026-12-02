@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import { Activity, BarChart3, Clock3, Hash, Plus, TrendingUp, X } from "lucide-react";
+import { Activity, BarChart3, ChartBar, Clock3, Hash, Plus, TrendingUp, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { copy } from "@/lib/i18n";
+import type { VolumeProfilePreferences } from "@/lib/market-replay/volume-profile";
+import { VolumeProfileSettings } from "./volume-profile-settings";
 import {
   ABR_LENGTH_MAX,
   ABR_LENGTH_MIN,
@@ -25,7 +27,7 @@ import {
   type EmaLineWidth,
 } from "@/lib/market-replay/types";
 
-type IndicatorId = "countdown" | "volume" | "bar-count" | "abr" | "ema";
+type IndicatorId = "countdown" | "volume" | "volume-profile" | "bar-count" | "abr" | "ema";
 
 type IndicatorSettingsDialogProps = {
   open: boolean;
@@ -36,6 +38,7 @@ type IndicatorSettingsDialogProps = {
     onChange: (enabled: boolean) => void;
   };
   volumeVisible: boolean;
+  volumeProfile?: { value: VolumeProfilePreferences; onChange: (value: VolumeProfilePreferences) => void };
   onVolumeVisibleChange: (visible: boolean) => void;
   barCountConfig: BarCountIndicatorConfig;
   setBarCountConfig: Dispatch<SetStateAction<BarCountIndicatorConfig>>;
@@ -88,6 +91,7 @@ export function IndicatorSettingsDialog({
   onClose,
   candleCountdown,
   volumeVisible,
+  volumeProfile,
   onVolumeVisibleChange,
   barCountConfig,
   setBarCountConfig,
@@ -126,6 +130,8 @@ export function IndicatorSettingsDialog({
       enabled: volumeVisible,
       icon: BarChart3,
     },
+    ...(volumeProfile ? [{ id: "volume-profile" as const, title: copy.marketReplay.volumeProfile.session,
+      description: copy.marketReplay.volumeProfile.description, enabled: volumeProfile.value.enabled, icon: ChartBar }] : []),
     {
       id: "bar-count" as const,
       title: copy.marketReplay.barCountTitle,
@@ -147,7 +153,7 @@ export function IndicatorSettingsDialog({
       enabled: emaEnabled,
       icon: TrendingUp,
     },
-  ], [abrEnabled, barCountConfig.enabled, candleCountdown, emaEnabled, volumeVisible]);
+  ], [abrEnabled, barCountConfig.enabled, candleCountdown, emaEnabled, volumeVisible, volumeProfile]);
 
   useEffect(() => {
     if (!indicators.some((indicator) => indicator.id === activeIndicator)) {
@@ -162,6 +168,7 @@ export function IndicatorSettingsDialog({
   const toggleActive = (enabled: boolean) => {
     if (active.id === "countdown") candleCountdown?.onChange(enabled);
     if (active.id === "volume") onVolumeVisibleChange(enabled);
+    if (active.id === "volume-profile" && volumeProfile) volumeProfile.onChange({ ...volumeProfile.value, enabled });
     if (active.id === "bar-count") setBarCountConfig((current) => ({ ...current, enabled }));
     if (active.id === "abr") onAbrEnabledChange(enabled);
     if (active.id === "ema") onEmaEnabledChange(enabled);
@@ -228,6 +235,7 @@ export function IndicatorSettingsDialog({
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+            {active.id === "volume-profile" && volumeProfile && <VolumeProfileSettings {...volumeProfile} />}
             {active.id === "countdown" || active.id === "volume" ? (
               <div className="rounded-md border border-dashed bg-slate-50 dark:bg-muted p-5 text-sm text-slate-600 dark:text-secondary-text">
                 {copy.marketReplay.indicatorNoAdditionalOptions}

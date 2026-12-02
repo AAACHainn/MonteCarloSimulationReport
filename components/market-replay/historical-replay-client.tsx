@@ -41,6 +41,7 @@ import { useDrawingCommands } from "./use-drawing-commands";
 import { RectangleSettingsDialog } from "./rectangle-controls";
 import { AbcdSettingsDialog } from "./abcd-settings-dialog";
 import { LineSettingsDialog, cloneLineDrawingStyle, type LineDrawingStyle } from "./line-settings-dialog";
+import { FixedVolumeProfileSettings } from "./volume-profile-style-fields";
 import { hasVisibleReplayDialog, isReplayShortcutInputTarget, replayDrawingShortcutKey } from "@/lib/market-replay/keyboard-shortcuts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -195,7 +196,7 @@ export function HistoricalReplayClient({
     setAbrLength,
     gridVisible,
     candleCountdownEnabled, setCandleCountdownEnabled,
-    volumeVisible,
+    volumeVisible, volumeProfile,
     setVolumeVisible,
     barCountConfig,
     setBarCountConfig,
@@ -426,6 +427,7 @@ export function HistoricalReplayClient({
     setSelectedDrawingId(id);
     if (drawing.type === DRAWING_TYPE_TEXT) { openTextDrawing(drawing, inlineText); return; }
     if (drawing.type === DRAWING_TYPE_RECTANGLE) { setRectangleStyleId(id); return; }
+    if (drawing.type === "FIXED_VOLUME_PROFILE") { setStyleDraft(null); setStyleDrawingId(id); return; }
     if (isArrowDrawing(drawing)) { setArrowStyleId(id); return; }
     setStyleDrawingId(id); setStyleDraft(cloneLineDrawingStyle(drawing.style));
   }, [drawings, drawingBusy, openTextDrawing, finishText, requestTextSettings]);
@@ -875,6 +877,9 @@ export function HistoricalReplayClient({
           abrEnabled={chartVisibility.indicators && abrEnabled}
           abrLength={abrLength}
           volumeVisible={chartVisibility.indicators && volumeVisible}
+          volumeProfile={chartVisibility.indicators ? volumeProfile.value : undefined}
+          volumeProfileRevealEnd={session.endSequence}
+          volumeProfileVersion={dataset.dataVersion}
           gridVisible={gridVisible}
           displaySession={displaySession}
           barCountSession={barCountSession}
@@ -992,6 +997,8 @@ export function HistoricalReplayClient({
     })()}
     {(() => {
       const drawing = drawings.find(item => item.id === styleDrawingId);
+      if (drawing?.type === "FIXED_VOLUME_PROFILE") return <FixedVolumeProfileSettings key={drawing.id} style={drawing.style}
+        onClose={() => setStyleDrawingId(null)} onSave={(style) => drawingState.update(drawing.id, { style })} />;
       if (drawing?.type === "AB_CD" && styleDraft && "levels" in styleDraft) return <AbcdSettingsDialog key={drawing.id}
         draft={styleDraft} onDraftChange={setStyleDraft} templates={abcdPreferences.templates}
         onTemplatesChange={templates => setAbcdPreferences(current => ({ ...current, templates }))}
@@ -1001,7 +1008,7 @@ export function HistoricalReplayClient({
           setAbcdPreferences(current => ({ ...current, defaultStyle: style }));
           return true;
         }} />;
-      return drawing && !isArrowDrawing(drawing) && drawing.type !== "AB_CD" && drawing.type !== DRAWING_TYPE_RECTANGLE && drawing.type !== DRAWING_TYPE_TEXT && styleDraft ? <LineSettingsDialog key={drawing.id}
+      return (drawing?.type === "TREND_LINE" || drawing?.type === "FIB_RETRACEMENT") && styleDraft ? <LineSettingsDialog key={drawing.id}
         drawing={drawing} draft={styleDraft} onDraftChange={setStyleDraft}
         templates={drawing.type === DRAWING_TYPE_FIB_RETRACEMENT ? fibonacciTemplates : trendLineTemplates}
         onTemplatesChange={templates => {
@@ -1032,6 +1039,7 @@ export function HistoricalReplayClient({
       candleCountdown={{ enabled: candleCountdownEnabled, onChange: setCandleCountdownEnabled, description: copy.marketReplay.historicalCandleCountdownDescription }}
       onClose={() => setSettingsDialog(null)}
       volumeVisible={volumeVisible}
+      volumeProfile={volumeProfile}
       onVolumeVisibleChange={setVolumeVisible}
       barCountConfig={barCountConfig}
       setBarCountConfig={setBarCountConfig}

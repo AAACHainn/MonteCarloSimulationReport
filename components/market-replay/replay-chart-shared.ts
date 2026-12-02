@@ -14,6 +14,7 @@ import { formatRMultiple, priceDifferenceFromEntry, rMultipleAtPrice, type Price
 import type { PaperSessionSnapshot, PaperSide, ReplayTradeAnnotationData } from "@/lib/paper-trading/types";
 import { type ChartRewindRange, type ChartRewindTarget } from "@/lib/market-replay/chart-rewind";
 import { type ChartHideAfter } from "@/lib/market-replay/chart-hide-after";
+import type { VolumeProfilePreferences } from "@/lib/market-replay/volume-profile";
 
 export type DraftOrder = {
   id: string;
@@ -177,6 +178,9 @@ export function bracketPriceLineTitle(reference: PriceRReference | null, price: 
 
 
 export type ReplayChartProps = {
+  volumeProfile?: VolumeProfilePreferences;
+  volumeProfileRevealEnd?: number;
+  volumeProfileVersion?: number;
   cursorMode?: import("@/lib/market-replay/cursor-mode").ReplayCursorMode;
   datasetId: string;
   dataRevision?: string;

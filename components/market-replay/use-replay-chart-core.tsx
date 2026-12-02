@@ -8,6 +8,7 @@ import { chartDisplayConfig } from "@/lib/market-replay/chart-display";
 import { ReplayPriceSeries } from "@/lib/market-replay/price-series";
 import { defaultReplayLogicalRange, captureReplayViewport, isReplayRangeFollowing, latestReplayLogicalIndex, replayViewportSourceSequence, type ReplayViewportMode } from "@/lib/market-replay/chart-range";
 import { useReplaySession } from "./replay-session-context";
+import { VolumeProfilePrimitive } from "@/lib/market-replay/volume-profile-primitive";
 import { normalizeRiskPreferences, type RiskPreferences } from "@/lib/paper-trading/risk-preferences";
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -73,6 +74,8 @@ export function useReplayChartCore({
   const tradeAnnotationPrimitiveRef = useRef<ReplayTradeAnnotationPrimitive | null>(null);
   const barCountPrimitiveRef = useRef<BarCountPrimitive | null>(null);
   const candleCountdownPrimitiveRef = useRef<CandleCountdownPrimitive | null>(null);
+  const volumeProfilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null);
+  volumeProfilePrimitiveRef.current ??= new VolumeProfilePrimitive();
   const rectanglePrimitiveRef = useRef<RectanglePrimitive | null>(null);
   const trendLinePrimitiveRef = useRef<TrendLinePrimitive | null>(null);
   const fibonacciPrimitiveRef = useRef<FibonacciRetracementPrimitive | null>(null);
@@ -355,6 +358,13 @@ export function useReplayChartCore({
         selectedDrawingId: selectedDrawingIdRef.current, preview: abcdPreviewRef.current,
         draft: drawingToolRef.current === "AB_CD" ? abcdDraftRef.current : null,
         draftStyle: abcdDraftStyleRef.current, priceTickSize: priceTickSizeRef.current });
+      volumeProfilePrimitiveRef.current?.setMarkers(drawingsRef.current.flatMap((drawing) => {
+        if (drawing.type !== "FIXED_VOLUME_PROFILE") return [];
+        const preview = drawingPreviewRef.current;
+        const geometry = preview?.id === drawing.id ? preview.geometry : drawing.geometry;
+        const start = geometry.start.sourceSequence, end = geometry.end.sourceSequence;
+        return start === null || end === null ? [] : [{ id: drawing.id, start, end, selected: drawing.id === selectedDrawingIdRef.current }];
+      }));
       const position = textPositionRef.current;
       if (position) {
         const chart = chartRef.current, series = candleRef.current, host = interactionRef.current;
@@ -561,6 +571,7 @@ export function useReplayChartCore({
     replaySession, visibilityScope, setHiddenBoundary, hiddenAfter, visibleBars, visibleWarmupBars,
     containerRef, interactionRef, orderTicketRef, orderTicketDragRef, chartRef, candleRef,
     volumeRef, priceLinesRef, lineTargetsRef, tradeAnnotationPrimitiveRef, barCountPrimitiveRef, candleCountdownPrimitiveRef,
+    volumeProfilePrimitiveRef,
     rectanglePrimitiveRef, trendLinePrimitiveRef, fibonacciPrimitiveRef, textPrimitiveRef, textEditRef, textClicks,
     arrowPrimitiveRef, arrowDragRef, onPlaceArrowRef, abcdPrimitiveRef, abcdDraftRef, abcdPreviewRef, onCreateAbcdRef,
     textPositionRef, textDragRef, onPlaceTextRef, lastDataRef, lastDataRevisionRef, lastHiddenAfterRef,

@@ -34,7 +34,7 @@ export function useReplayChartSetup(core: ReturnType<typeof useReplayChartCore>)
     viewportModeRef, viewportGestureRef, viewportInteractionRevisionRef, viewportUpdatingRef, pendingFollowRef, liveWindowRef, currentSourceSequenceRef, viewportSnapshot, initialViewportRef,
     chartDisplay, chartDisplayRef,
     visibilityScope, hiddenAfter, visibleBars, visibleWarmupBars, containerRef, chartRef,
-    candleRef, volumeRef, priceLinesRef, lineTargetsRef, tradeAnnotationPrimitiveRef, barCountPrimitiveRef,
+    candleRef, volumeRef, priceLinesRef, lineTargetsRef, tradeAnnotationPrimitiveRef, barCountPrimitiveRef, volumeProfilePrimitiveRef,
     candleCountdownPrimitiveRef, rectanglePrimitiveRef, trendLinePrimitiveRef, fibonacciPrimitiveRef, textPrimitiveRef, textEditRef,
     textPositionRef, textDragRef, arrowPrimitiveRef, arrowDragRef, abcdPrimitiveRef, abcdDraftRef, abcdPreviewRef, lastDataRef, lastDataRevisionRef, lastHiddenAfterRef, lastDataIntervalRef,
     lastDataSessionRef, displaySessionRef, barsRef, timelineBarsRef, projectionBars, projectionBarsRef,
@@ -105,6 +105,8 @@ export function useReplayChartSetup(core: ReturnType<typeof useReplayChartCore>)
     candles.attachPrimitive(tradeAnnotationPrimitive);
     candles.attachPrimitive(barCountPrimitive);
     candles.attachPrimitive(candleCountdownPrimitive);
+    const volumeProfilePrimitive = volumeProfilePrimitiveRef.current;
+    if (volumeProfilePrimitive) candles.attachPrimitive(volumeProfilePrimitive);
     tradeAnnotationPrimitive.setData({
       entries: tradeAnnotationsVisibleRef.current ? tradeAnnotationsRef.current : [],
       bars: barsRef.current,
@@ -196,7 +198,7 @@ export function useReplayChartSetup(core: ReturnType<typeof useReplayChartCore>)
       chart.remove(); chartRef.current = null; candleRef.current = null; volumeRef.current = null;
       priceLines.clear(); lineTargets.clear(); lastDataRef.current = [];
     };
-  }, [abcdPrimitiveRef, abcdDraftRef, abcdPreviewRef, arrowPrimitiveRef, arrowDragRef, priceTickSize, restoreCrosshair, setChartCursor, syncDrawingPrimitive, syncLineActionCoordinates, syncMeasurementCoordinates, syncVisibleSequenceRange, barCountPrimitiveRef, barsRef, candleCountdownPrimitiveRef, candleRef, chartDisplayRef, chartRef, containerRef, displayUtcOffsetRef, drawingFrameRef, fibonacciPrimitiveRef, gridVisibleRef, lastDataRef, lineTargetsRef, priceLinesRef, rectanglePrimitiveRef, textDragRef, textEditRef, textPositionRef, textPrimitiveRef, tradeAnnotationPrimitiveRef, tradeAnnotationsRef, tradeAnnotationsVisibleRef, trendLinePrimitiveRef, volumeRef, viewportGestureRef, viewportInteractionRevisionRef]);
+  }, [abcdPrimitiveRef, abcdDraftRef, abcdPreviewRef, arrowPrimitiveRef, arrowDragRef, priceTickSize, restoreCrosshair, setChartCursor, syncDrawingPrimitive, syncLineActionCoordinates, syncMeasurementCoordinates, syncVisibleSequenceRange, barCountPrimitiveRef, barsRef, candleCountdownPrimitiveRef, candleRef, chartDisplayRef, chartRef, containerRef, displayUtcOffsetRef, drawingFrameRef, fibonacciPrimitiveRef, gridVisibleRef, lastDataRef, lineTargetsRef, priceLinesRef, rectanglePrimitiveRef, textDragRef, textEditRef, textPositionRef, textPrimitiveRef, tradeAnnotationPrimitiveRef, tradeAnnotationsRef, tradeAnnotationsVisibleRef, trendLinePrimitiveRef, volumeRef, viewportGestureRef, viewportInteractionRevisionRef, volumeProfilePrimitiveRef]);
 
   useEffect(() => {
     chartRef.current?.applyOptions(chartThemeOptions(theme));

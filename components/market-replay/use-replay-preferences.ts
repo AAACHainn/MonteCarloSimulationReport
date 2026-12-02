@@ -1,5 +1,7 @@
 "use client";
 
+import { useVolumeProfilePreferences } from "./use-volume-profile-preferences";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_CANDLESTICK_STYLE,
@@ -119,7 +121,8 @@ function loadAbrSettings(key = ABR_SETTINGS_STORAGE_KEY) {
   }
 }
 
-export function useReplayPreferences(dataset: { id: string; startTime: string; timezone: string }, pane = 1) {
+export function useReplayPreferences(dataset: { id: string; startTime: string; timezone: string; symbol?: string }, pane = 1) {
+  const volumeProfile = useVolumeProfilePreferences(dataset, pane);
   const paneKey = useCallback((key: string) => pane === 1 ? key : key + ':pane:' + pane, [pane]);
   const [candlestickStyle, setCandlestickStyle] = useState<CandlestickStyle>(DEFAULT_CANDLESTICK_STYLE);
   const [candlestickStyleLoaded, setCandlestickStyleLoaded] = useState(false);
@@ -380,6 +383,7 @@ export function useReplayPreferences(dataset: { id: string; startTime: string; t
   }, [defaultTextStyle, textTemplates, defaultRectangleStyle, rectangleTemplates, defaultFibonacciStyle, defaultTrendLineStyle, drawingPreferencesLoaded, fibonacciTemplates, trendLineTemplates, pane]);
 
   return {
+    volumeProfile,
     chartStyle, setChartStyle,
     candlestickStyle,
     setCandlestickStyle,

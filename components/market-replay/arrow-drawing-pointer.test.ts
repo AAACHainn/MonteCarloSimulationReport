@@ -2,12 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useReplayChartDrawingPointer } from "./use-replay-chart-drawing-pointer";
 import type { useReplayChartCore } from "./use-replay-chart-core";
 import { DEFAULT_ABCD_STYLE, DEFAULT_ARROW_STYLES, type AbcdDrawing, type MarketDrawing, type ArrowDrawing, type DrawingTool } from "@/lib/market-replay/chart-drawings";
+import { DEFAULT_VOLUME_PROFILE_STYLE } from "@/lib/market-replay/volume-profile-style";
 import type { AbcdHit, AbcdPreview } from "@/lib/market-replay/abcd-primitive";
 import type { AbcdDraft } from "@/lib/market-replay/abcd-interaction";
 import { DrawingTimelineLocator } from "@/lib/market-replay/drawing-timeline";
 
 const effects = vi.hoisted(() => ({ cleanup: null as (() => void) | null }));
-vi.mock("react", () => ({ useEffect: (effect: () => () => void) => { effects.cleanup = effect(); } }));
+vi.mock("react", () => ({
+  useRef: (current: unknown) => ({ current }),
+  useEffect: (effect: () => (() => void) | void) => { effects.cleanup = effect() ?? effects.cleanup; },
+}));
 vi.mock("@/lib/market-replay/keyboard-shortcuts", async importOriginal => ({
   ...await importOriginal<object>(), hasVisibleReplayDialog: () => false, isReplayShortcutInputTarget: () => false,
 }));
@@ -32,11 +36,13 @@ function setup(tool: DrawingTool | null = null) {
   const bars = Array.from({ length: 5 }, (_, index) => ({ timestamp: `2026-10-01T00:0${index}:00.000Z`,
     bucketEnd: `2026-10-01T00:0${index + 1}:00.000Z`, firstSequence: index, lastSequence: index }));
   const timeline = new DrawingTimelineLocator(); timeline.setTimeline(bars, 60);
-  const chart = { timeScale: () => ({ width: () => 500, coordinateToLogical: (x: number) => (x - 100) / 10,
+  const chart = { timeScale: () => ({ width: () => 500, coordinateToLogical: (x: number) => (x - 100) / 10, getVisibleLogicalRange: () => ({ from: 0, to: 4 }),
     logicalToCoordinate: (index: number) => index * 10 + 100 }), panes: () => [{ getHeight: () => 300 }], applyOptions: vi.fn() };
   const arrow = { getDrawingCoordinates: () => ({ x: 120, y: 100 }), hitTestAt: vi.fn(() => ({ drawingId: "arrow", part: "arrow", priority: 1, distance: 0 })) };
   const abcd = { getDrawingCoordinates: () => ({ a: { x: 100, y: 100 }, b: { x: 120, y: 120 }, c: { x: 140, y: 110 } }),
     hitTestAt: vi.fn((): AbcdHit | null => null) };
+  const profile = { setCursor: vi.fn(), hitTestAt: vi.fn((): { drawingId: string; part: "start" | "end"; priority: number; distance: number } | null => null),
+    getDrawingCoordinates: () => ({ start: { x: 100, y: 281 }, end: { x: 120, y: 281 } }) };
   const core = {
     visibilityScope: "scope", containerRef: ref({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }), interactionRef: ref(interaction),
     chartRef: ref(chart), candleRef: ref({ coordinateToPrice: (y: number) => y, priceToCoordinate: (price: number) => price }),
@@ -44,6 +50,7 @@ function setup(tool: DrawingTool | null = null) {
     textPrimitiveRef: ref(null), textEditRef: ref(null), textClicks: ref({ clear: vi.fn(), released: vi.fn() }), textDragRef: ref(null),
     onPlaceTextRef: ref(vi.fn()), arrowPrimitiveRef: ref(arrow), arrowDragRef: ref<unknown>(null), onPlaceArrowRef: ref(vi.fn()),
     abcdPrimitiveRef: ref(abcd), abcdDraftRef: ref<AbcdDraft | null>(null), abcdPreviewRef: ref<AbcdPreview | null>(null), onCreateAbcdRef: ref(vi.fn()),
+    volumeProfilePrimitiveRef: ref(profile), drawingTool: tool,
     barsRef: ref(bars), drawingTimelineRef: ref(timeline), drawingSessionRef: ref({ mode: "TWENTY_FOUR_SEVEN", timezone: "UTC", openMinute: null, closeMinute: null, weekdays: [0, 1, 2, 3, 4, 5, 6] }),
     measurementArmedRef: ref(false), drawingToolRef: ref<DrawingTool | null>(tool), drawingsRef: ref<MarketDrawing[]>([drawing]), drawingGroupsRef: ref({ text: [] }),
     selectedDrawingIdRef: ref<string | null>(null), onDrawingToolChangeRef: ref(vi.fn()), onSelectedDrawingIdChangeRef: ref(vi.fn()),
@@ -57,8 +64,51 @@ function setup(tool: DrawingTool | null = null) {
     shiftKey: false, timeStamp: 100, target: { closest: () => null }, preventDefault: vi.fn(),
     stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn() });
   const emit = (type: string, value: object) => { const fn = listeners.get(type) ?? windowListeners.get(type); if (!fn) throw new Error(`Missing listener ${type}`); fn({ ...value, type } as never); };
-  return { core, chart, arrow, abcd, event, emit, flush, frames };
+  return { core, chart, arrow, abcd, profile, event, emit, flush, frames };
 }
+
+describe("fixed volume profile pointer", () => {
+  it("uses only real candles and orders two reverse pointer picks by source sequence", () => {
+    const s = setup("FIXED_VOLUME_PROFILE");
+    s.emit("pointerdown", s.event(160, 100));
+    s.emit("pointerdown", s.event(130, 100));
+    expect(s.core.onCreateDrawingRef.current).not.toHaveBeenCalled();
+    s.emit("pointerdown", s.event(110, 150));
+    expect(s.core.onCreateDrawingRef.current).toHaveBeenCalledWith("FIXED_VOLUME_PROFILE", {
+      start: { timestamp: "2026-10-01T00:01:00.000Z", sourceSequence: 1, price: 0 },
+      end: { timestamp: "2026-10-01T00:03:59.999Z", sourceSequence: 3, price: 0 },
+    });
+  });
+
+  it("supports choosing both bounds with arrow keys and Enter, and clears a draft on Escape", () => {
+    const s = setup("FIXED_VOLUME_PROFILE");
+    const key = (key: string) => s.emit("keydown", { ...s.event(), key });
+    key("ArrowLeft"); key("Enter"); key("Escape");
+    expect(s.core.onCreateDrawingRef.current).not.toHaveBeenCalled();
+    s.core.drawingToolRef.current = "FIXED_VOLUME_PROFILE";
+    key("ArrowLeft"); key("Enter"); key("ArrowLeft"); key("Enter");
+    expect(s.core.onCreateDrawingRef.current).toHaveBeenCalledWith("FIXED_VOLUME_PROFILE", {
+      start: expect.objectContaining({ sourceSequence: 2 }),
+      end: expect.objectContaining({ sourceSequence: 3 }),
+    });
+  });
+
+  it("previews a moved profile endpoint and writes the new sequence once on release", () => {
+    const s = setup();
+    s.arrow.hitTestAt.mockReturnValue(null as never);
+    s.core.drawingsRef.current = [{ ...drawing, type: "FIXED_VOLUME_PROFILE", style: DEFAULT_VOLUME_PROFILE_STYLE,
+      geometry: { start: { ...anchor, sourceSequence: 0 }, end: { ...anchor, sourceSequence: 2 } } }];
+    s.profile.hitTestAt.mockReturnValue({ drawingId: drawing.id, part: "end", priority: 3, distance: 0 });
+    s.emit("pointerdown", s.event(120, 281));
+    s.emit("pointermove", s.event(140, 281)); s.flush();
+    expect(s.core.onUpdateDrawingRef.current).not.toHaveBeenCalled();
+    s.emit("pointerup", s.event(140, 281));
+    expect(s.core.onUpdateDrawingRef.current).toHaveBeenCalledTimes(1);
+    expect(s.core.onUpdateDrawingRef.current).toHaveBeenCalledWith(drawing.id, {
+      start: expect.objectContaining({ sourceSequence: 0 }), end: expect.objectContaining({ sourceSequence: 4 }),
+    });
+  });
+});
 
 describe("arrow pointer interactions", () => {
   it.each(["ARROW_UP", "ARROW_DOWN"] as const)("places %s on one click and exits the tool", type => {
