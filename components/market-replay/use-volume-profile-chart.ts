@@ -12,6 +12,8 @@ import type { useReplayChartCore } from "./use-replay-chart-core";
 
 const t = copy.marketReplay.volumeProfile;
 const REFRESH_MS = 500;
+const RTH_NOTICE_MS = 3_000;
+const RTH_NOTICE_FADE_MS = 200;
 const MAX_SHARED_REQUESTS = 4;
 const MAX_LOCAL_REQUESTS = 2;
 const completed = new Map<string, ProfileRecord>();
@@ -205,7 +207,17 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
     volumeProfilePrimitiveRef.current?.setProfiles(visibleBars, graphics, theme, revealed);
   }, [graphics, revealed, theme, visibleBars, volumeProfilePrimitiveRef]);
 
-  return { error, outsideRth: outsideRth || fixedOutsideRth, retry: () => {
+  const noticeScope = outsideRth || fixedOutsideRth ? scope : null;
+  const [notice, setNotice] = useState<{ scope: string; phase: "visible" | "fading" } | null>(null);
+  useEffect(() => {
+    if (!noticeScope) { setNotice(null); return; }
+    setNotice({ scope: noticeScope, phase: "visible" });
+    const fade = window.setTimeout(() => setNotice({ scope: noticeScope, phase: "fading" }), RTH_NOTICE_MS);
+    const dismiss = window.setTimeout(() => setNotice(null), RTH_NOTICE_MS + RTH_NOTICE_FADE_MS);
+    return () => { window.clearTimeout(fade); window.clearTimeout(dismiss); };
+  }, [noticeScope]);
+
+  return { error, outsideRthNotice: notice?.scope === noticeScope ? notice.phase : null, retry: () => {
     setRecords((current) => Object.fromEntries(Object.entries(current).filter(([, record]) => !record.error)));
     setRetry((current) => current + 1);
   } };

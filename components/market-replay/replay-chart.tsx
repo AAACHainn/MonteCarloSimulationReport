@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { isClosingOrder } from "@/lib/paper-trading/training-gate";
 import { copy } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { formatUtcDateTime, formatUtcOffset } from "@/lib/market-replay/display-timezone";
 import { formatPriceForTick } from "@/lib/market-replay/price-ticks";
 import { number, money, compactVolume, formatAbrValue, sizingErrorText, orderTypeLabel } from "./replay-chart-shared";
@@ -122,8 +123,11 @@ export function ReplayChart(props: ReplayChartProps) {
       {(props.drawingTool === "FIXED_VOLUME_PROFILE" || props.drawingTool === "ANCHORED_VWAP") && <p role="status" className="pointer-events-none absolute bottom-12 left-3 right-3 z-10 w-fit max-w-[calc(100%-1.5rem)] rounded border bg-card px-2 py-1 text-xs text-foreground">
         {props.drawingTool === "ANCHORED_VWAP" ? vwapCopy.picking : copy.marketReplay.volumeProfile.picking}
       </p>}
-      {(profiles.error || profiles.outsideRth) && <Alert role={profiles.error ? "alert" : "status"}
-        className="absolute bottom-24 left-3 z-10 flex w-auto max-w-[calc(100%-1.5rem)] items-center gap-2 bg-card px-2 py-1 text-xs">
+      {(profiles.error || profiles.outsideRthNotice) && <Alert role={profiles.error ? "alert" : "status"}
+        aria-hidden={!profiles.error && profiles.outsideRthNotice === "fading" ? true : undefined}
+        className={cn("absolute bottom-24 left-3 z-10 flex w-auto max-w-[calc(100%-1.5rem)] items-center gap-2 bg-card px-2 py-1 text-xs",
+          !profiles.error && "pointer-events-none transition-opacity duration-200 motion-reduce:transition-none",
+          !profiles.error && profiles.outsideRthNotice === "fading" && "opacity-0")}>
         <span>{profiles.error ?? copy.marketReplay.volumeProfile.outsideRth}</span>
         {profiles.error && <Button variant="outline" size="sm" onClick={profiles.retry}>{copy.marketReplay.volumeProfile.retry}</Button>}
       </Alert>}

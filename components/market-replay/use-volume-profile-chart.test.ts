@@ -220,18 +220,61 @@ describe("volume profile request scheduling", () => {
     await s.respond(2);
   });
 
-  it("shows the RTH explanation for a fixed range that the server excludes", async () => {
+  it("fades the RTH explanation after three seconds without resetting on unrelated redraws", async () => {
     const s = setup("fixed-rth");
     s.core.displaySession = "RTH";
     s.props.volumeProfile = undefined;
     const anchor = { timestamp: "2026-06-08T00:00:00Z", price: 0, sourceSequence: 0 };
-    s.props.drawings = [{ id: "profile", datasetId: "fixed-rth", type: "FIXED_VOLUME_PROFILE",
-      geometry: { start: anchor, end: anchor }, style: DEFAULT_VOLUME_PROFILE_STYLE, createdAt: "", updatedAt: "" }];
+    s.props.drawings = [
+      { id: "profile", datasetId: "fixed-rth", type: "FIXED_VOLUME_PROFILE",
+        geometry: { start: anchor, end: anchor }, style: DEFAULT_VOLUME_PROFILE_STYLE, createdAt: "", updatedAt: "" },
+      { id: "vwap", datasetId: "fixed-rth", type: "ANCHORED_VWAP",
+        geometry: { anchor }, style: DEFAULT_AVWAP_STYLE, createdAt: "", updatedAt: "" },
+    ];
     s.render();
     await vi.advanceTimersByTimeAsync(120);
-    expect(s.render().outsideRth).toBe(false);
+    expect(s.render().outsideRthNotice).toBeNull();
     s.requests[0].respond({ rows: [], totalVolume: 0, actual: null, outsideDisplaySession: true, developing: false });
     await vi.advanceTimersByTimeAsync(0);
-    expect(s.render().outsideRth).toBe(true);
+    s.render();
+    expect(s.render().outsideRthNotice).toBe("visible");
+    await vi.advanceTimersByTimeAsync(1_000);
+    s.props.drawings = s.props.drawings.filter(drawing => drawing.type !== "ANCHORED_VWAP");
+    expect(s.render().outsideRthNotice).toBe("visible");
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(s.render().outsideRthNotice).toBe("visible");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(s.render().outsideRthNotice).toBe("fading");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(s.render().outsideRthNotice).toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(s.render().outsideRthNotice).toBeNull();
+  });
+
+  it("removes a notice when its range is deleted and cancels that notice's timers", async () => {
+    const s = setup("fixed-rth-deleted");
+    s.core.displaySession = "RTH";
+    s.props.volumeProfile = undefined;
+    const anchor = { timestamp: "2026-06-08T00:00:00Z", price: 0, sourceSequence: 0 };
+    const drawings = [{ id: "profile", datasetId: "fixed-rth-deleted", type: "FIXED_VOLUME_PROFILE" as const,
+      geometry: { start: anchor, end: anchor }, style: DEFAULT_VOLUME_PROFILE_STYLE, createdAt: "", updatedAt: "" }];
+    s.props.drawings = drawings;
+    s.render();
+    await vi.advanceTimersByTimeAsync(120);
+    s.requests[0].respond({ rows: [], totalVolume: 0, actual: null, outsideDisplaySession: true, developing: false });
+    await vi.advanceTimersByTimeAsync(0);
+    s.render();
+    expect(s.render().outsideRthNotice).toBe("visible");
+    await vi.advanceTimersByTimeAsync(1_000);
+    s.props.drawings = [];
+    expect(s.render().outsideRthNotice).toBeNull();
+
+    s.props.drawings = drawings;
+    s.render();
+    expect(s.render().outsideRthNotice).toBe("visible");
+    await vi.advanceTimersByTimeAsync(2_200);
+    expect(s.render().outsideRthNotice).toBe("visible");
+    s.core.displaySession = "ETH";
+    expect(s.render().outsideRthNotice).toBeNull();
   });
 });
