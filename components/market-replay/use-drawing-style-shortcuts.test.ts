@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_ABCD_STYLE, DEFAULT_ARROW_STYLES, DEFAULT_FIBONACCI_RETRACEMENT_STYLE, DEFAULT_RECTANGLE_STYLE, DEFAULT_TEXT_STYLE, DEFAULT_TREND_LINE_STYLE, type DrawingType, type MarketDrawing, type MarketDrawingStyle } from "@/lib/market-replay/chart-drawings";
+import { DEFAULT_ABCD_STYLE, DEFAULT_ARROW_STYLES, DEFAULT_AVWAP_STYLE, DEFAULT_FIBONACCI_RETRACEMENT_STYLE, DEFAULT_RECTANGLE_STYLE, DEFAULT_TEXT_STYLE, DEFAULT_TREND_LINE_STYLE, type DrawingType, type MarketDrawing, type MarketDrawingStyle } from "@/lib/market-replay/chart-drawings";
 import { useDrawingStyleShortcuts } from "./use-drawing-style-shortcuts";
 
 const rt = vi.hoisted(() => ({ cleanup: null as (() => void) | null, dialog: false, input: false, overlay: false, recording: false,
@@ -41,6 +41,14 @@ describe("selected drawing template application", () => {
     const { apply, drawing } = Setup({}, type, style); const key = event(); emit("keydown", key); await flush();
     expect(apply).toHaveBeenCalledOnce(); expect(apply.mock.calls[0]).toEqual(["drawing", style, "template"]);
     expect(key.preventDefault).toHaveBeenCalledOnce(); expect(key.stopImmediatePropagation).toHaveBeenCalledOnce();
+    expect(drawing.geometry).toEqual({ untouched: true });
+  });
+  it("applies an anchored VWAP template without moving its anchor", async () => {
+    const saved = { ...DEFAULT_AVWAP_STYLE, width: 4, color: "#123456" };
+    const { apply, drawing } = Setup({ templates: { ANCHORED_VWAP: [{ id: "template", name: "样式", style: saved }] } },
+      "ANCHORED_VWAP", DEFAULT_AVWAP_STYLE);
+    emit("keydown", event()); await flush();
+    expect(apply.mock.calls).toEqual([[drawing.id, saved, "template"]]);
     expect(drawing.geometry).toEqual({ untouched: true });
   });
   it.each(["dialog", "input", "overlay", "recording"] as const)("keeps %s controls in charge", async state => {

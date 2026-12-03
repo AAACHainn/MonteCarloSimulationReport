@@ -10,6 +10,7 @@ import type { DrawingType } from "@/lib/market-replay/chart-drawings";
 import { drawingShortcutConflict, drawingTemplateShortcut, formatDrawingTemplateShortcut, sameDrawingTemplateShortcut } from "@/lib/market-replay/drawing-template-shortcuts";
 import { recordDrawingShortcut } from "./drawing-shortcut-recorder";
 import { setDrawingTemplateBinding, useDrawingTemplateBindings } from "./use-drawing-template-bindings";
+import { useAnchoredVwapShortcut } from "./anchored-vwap-shortcut";
 import { useReplayShortcuts } from "./use-replay-shortcuts";
 
 type Template = { id: string; name: string };
@@ -29,8 +30,9 @@ export function DrawingTemplatePicker({ id, type, value, templates, onChange }: 
   const trigger = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const preserveOutsideFocus = useRef(false);
-  const latest = useRef({ templates, bindings, platform, type });
-  latest.current = { templates, bindings, platform, type };
+  const avwap = useAnchoredVwapShortcut().effective;
+  const latest = useRef({ templates, bindings, platform, type, avwap });
+  latest.current = { templates, bindings, platform, type, avwap };
   const t = copy.marketReplay.templateShortcuts;
   function cancel() { stop.current?.(); stop.current = null; setRecording(null); setError(null); }
   useEffect(() => () => { stop.current?.(); }, []);
@@ -59,6 +61,9 @@ export function DrawingTemplatePicker({ id, type, value, templates, onChange }: 
       if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(event.key)) return;
       const shortcut = drawingTemplateShortcut(event);
       if (!shortcut || event.getModifierState?.("AltGraph")) { setError(t.unsupported); return; }
+      if (current.avwap && sameDrawingTemplateShortcut(current.avwap, shortcut)) {
+        setError(t.toolConflict(copy.marketReplay.anchoredVwap.name)); return;
+      }
       const conflict = drawingShortcutConflict(shortcut, current.platform);
       if (conflict) {
         const toolNames: Record<string, string> = { TREND_LINE: copy.marketReplay.trendLine, FIB_RETRACEMENT: copy.marketReplay.fibonacciRetracement,

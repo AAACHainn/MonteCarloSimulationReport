@@ -7,7 +7,10 @@ import type { useDrawingCommands } from "./use-drawing-commands";
 import { Button } from "@/components/ui/button";
 import { copy } from "@/lib/i18n";
 import { DRAWING_TYPE_ABCD, DRAWING_TYPE_ARROW_DOWN, DRAWING_TYPE_ARROW_UP, DRAWING_TYPE_FIB_RETRACEMENT,
-  DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_VOLUME_PROFILE, type DrawingTool } from "@/lib/market-replay/chart-drawings";
+  DRAWING_TYPE_AVWAP, DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_VOLUME_PROFILE, type DrawingTool } from "@/lib/market-replay/chart-drawings";
+import { AnchoredVwapIcon } from "./anchored-vwap-settings";
+import { useAnchoredVwapShortcut } from "./anchored-vwap-shortcut";
+import { formatDrawingTemplateShortcut } from "@/lib/market-replay/drawing-template-shortcuts";
 import { useReplayShortcuts } from "./use-replay-shortcuts";
 import { ReplayCursorMenu } from "./replay-cursor-menu";
 import { FibonacciToolIcon, TrendLineToolIcon, replayToolButtonColors } from "./replay-toolbar-icons";
@@ -49,6 +52,8 @@ export function ReplayDrawingToolbar({ cursorMode, onCursorChange, drawingTool, 
   history?: ReturnType<typeof useDrawingCommands>;
 }) {
   const shortcuts = useReplayShortcuts();
+  const avwap = useAnchoredVwapShortcut();
+  const avwapKey = avwap.effective ? formatDrawingTemplateShortcut(avwap.effective, avwap.platform) : undefined;
   const tools: { type: DrawingTool; label: string; hint?: string; shortcut?: string; icon: ReactNode }[] = [
     { type: DRAWING_TYPE_TREND_LINE, label: copy.marketReplay.trendLine, hint: shortcuts.trendLine, shortcut: "Alt+T", icon: <TrendLineToolIcon /> },
     { type: DRAWING_TYPE_ARROW_UP, label: copy.marketReplay.arrowUp, icon: <ArrowBigUp className="h-[18px] w-[18px]" aria-hidden="true" /> },
@@ -57,6 +62,8 @@ export function ReplayDrawingToolbar({ cursorMode, onCursorChange, drawingTool, 
     { type: DRAWING_TYPE_ABCD, label: copy.marketReplay.abcd, hint: shortcuts.abcd, shortcut: "Alt+W", icon: <Waypoints className="h-[18px] w-[18px]" aria-hidden="true" /> },
     { type: DRAWING_TYPE_RECTANGLE, label: copy.marketReplay.rectangle, hint: shortcuts.rectangle, shortcut: "Shift+R", icon: <Square className="h-[18px] w-[18px]" aria-hidden="true" /> },
     { type: DRAWING_TYPE_VOLUME_PROFILE, label: copy.marketReplay.volumeProfile.fixed, hint: copy.marketReplay.volumeProfile.picking, icon: <ChartBar className="h-[18px] w-[18px]" aria-hidden="true" /> },
+    { type: DRAWING_TYPE_AVWAP, label: copy.marketReplay.anchoredVwap.name, shortcut: avwapKey?.replace("⌘", "Meta").replace("Option", "Alt"),
+      hint: [avwapKey, copy.marketReplay.anchoredVwap.picking].filter(Boolean).join(" · "), icon: <AnchoredVwapIcon /> },
     { type: DRAWING_TYPE_TEXT, label: copy.marketReplay.textTool, hint: copy.marketReplay.textShortcut, shortcut: "Shift+T", icon: <Type className="h-[18px] w-[18px]" aria-hidden="true" /> },
   ];
   return <nav aria-label={copy.marketReplay.drawingTools} className="flex w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r bg-white dark:bg-card py-2">

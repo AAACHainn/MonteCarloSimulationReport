@@ -20,6 +20,7 @@ function entryLabel(entry: DrawingHistoryEntry | null) {
   const drawing = entry.changes[0]?.after ?? entry.changes[0]?.before;
   const names = { TREND_LINE: copy.marketReplay.trendLine, RECTANGLE: copy.marketReplay.rectangle, TEXT: copy.marketReplay.textTool,
     FIB_RETRACEMENT: copy.marketReplay.fibonacciRetracement, AB_CD: copy.marketReplay.abcd, ARROW_UP: copy.marketReplay.arrowUp, ARROW_DOWN: copy.marketReplay.arrowDown,
+    ANCHORED_VWAP: copy.marketReplay.anchoredVwap.name,
     FIXED_VOLUME_PROFILE: copy.marketReplay.volumeProfile.fixed };
   return drawing ? t.operation(t[entry.action], names[drawing.type]) : t[entry.action];
 }
@@ -146,7 +147,7 @@ export function useDrawingCommands(options: {
       const direction = replayDrawingNudgeKey(event);
       const id = current.selectedDrawingId;
       const drawing = id && !id.startsWith("temporary-") ? current.drawings.find(item => item.id === id) : undefined;
-      const canTranslate = drawing && drawing.type !== "FIXED_VOLUME_PROFILE";
+      const canTranslate = drawing && drawing.type !== "FIXED_VOLUME_PROFILE" && drawing.type !== "ANCHORED_VWAP";
       if (direction && canTranslate && !frozenPaste.current && current.chartApi.current?.nudgeDrawing && isDrawingNudgeTarget(event.target, drawing.id)) {
         event.preventDefault();
         event.stopImmediatePropagation();

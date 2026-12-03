@@ -12,6 +12,9 @@ import type { ChartHideAfter } from "@/lib/market-replay/chart-hide-after";
 import type { ReplayViewportApi, ReplayViewportSnapshot } from "@/lib/market-replay/chart-range";
 import { drawingStyleMatchesType, isArrowDrawing, type DrawingGeometry, type DrawingTool, type MarketDrawing, type MarketDrawingStyle } from "@/lib/market-replay/chart-drawings";
 import { DEFAULT_VOLUME_PROFILE_STYLE } from "@/lib/market-replay/volume-profile-style";
+import { AnchoredVwapSettings } from "./anchored-vwap-settings";
+import { AnchoredVwapShortcutButton } from "./anchored-vwap-shortcut";
+import { anchoredVwapGeometry } from "@/lib/market-replay/chart-drawings";
 import { FixedVolumeProfileSettings } from "./volume-profile-style-fields";
 import { drawingDeleteLabel, drawingObjectName, drawingSettingsLabel } from "@/lib/market-replay/drawing-presentation";
 import { isValidBarCountInterval, isValidBarCountRecentTradingDays } from "@/lib/market-replay/bar-count";
@@ -58,7 +61,7 @@ type ChartContext = Pick<Core, "dataset" | "drawingWriteScope" | "drawingScopeGu
   | "defaultTrendLineStyle" | "trendLineTemplates" | "setTrendLineTemplates" | "setDefaultTrendLineStyle"
   | "defaultFibonacciStyle" | "fibonacciTemplates" | "setFibonacciTemplates" | "setDefaultFibonacciStyle"
   | "defaultRectangleStyle" | "rectangleTemplates" | "setRectangleTemplates" | "setDefaultRectangleStyle"
-  | "abcdPreferences" | "setAbcdPreferences" | "arrowPreferences" | "setArrowPreferences" | "displayUtcOffsetMinutes" | "chartMarketSession" | "barCountRthSession">;
+  | "abcdPreferences" | "setAbcdPreferences" | "anchoredVwap" | "arrowPreferences" | "setArrowPreferences" | "displayUtcOffsetMinutes" | "chartMarketSession" | "barCountRthSession">;
 type LiveSource = Pick<Core, "currentSourceBar" | "replay" | "marketCache" | "paperSnapshot">;
 type HistoricalSource = {
   start: number;
@@ -120,7 +123,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
   useDrawingStyleShortcuts({ drawings: state.drawings, selectedDrawingId: selected, drawingTool: tool, active, scope,
     disabled: disabled || commands.pending || commands.pasteUnconfirmed,
     templates: { TREND_LINE: core.trendLineTemplates, FIB_RETRACEMENT: core.fibonacciTemplates, RECTANGLE: core.rectangleTemplates,
-      TEXT: core.textTemplates, AB_CD: core.abcdPreferences.templates,
+      TEXT: core.textTemplates, AB_CD: core.abcdPreferences.templates, ANCHORED_VWAP: core.anchoredVwap.preferences.templates,
       ARROW_UP: core.arrowPreferences.ARROW_UP.templates, ARROW_DOWN: core.arrowPreferences.ARROW_DOWN.templates },
     apply: (id, style, action) => state.update(id, { style }, action),
   });
@@ -221,7 +224,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
   async function create(type: MarketDrawing["type"], geometry: DrawingGeometry) {
     const styles = { TREND_LINE: core.defaultTrendLineStyle, RECTANGLE: core.defaultRectangleStyle, FIB_RETRACEMENT: core.defaultFibonacciStyle,
       AB_CD: core.abcdPreferences.defaultStyle, ARROW_UP: core.arrowPreferences.ARROW_UP.defaultStyle,
-      ARROW_DOWN: core.arrowPreferences.ARROW_DOWN.defaultStyle, TEXT: core.defaultTextStyle, FIXED_VOLUME_PROFILE: DEFAULT_VOLUME_PROFILE_STYLE };
+      ARROW_DOWN: core.arrowPreferences.ARROW_DOWN.defaultStyle, TEXT: core.defaultTextStyle, FIXED_VOLUME_PROFILE: DEFAULT_VOLUME_PROFILE_STYLE, ANCHORED_VWAP: core.anchoredVwap.preferences.defaultStyle };
     const drawing = await state.create({ datasetId: core.dataset.id, pane, type, geometry, style: styles[type] } as Parameters<typeof state.create>[0]);
     if (drawing) select(drawing.id);
   }
@@ -238,7 +241,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
     if (!drawing) return;
     select(id);
     if (drawing.type === "TEXT") { text.open(drawing, inline); return; }
-    if (drawing.type === "FIXED_VOLUME_PROFILE") setLineStyle(null);
+    if (drawing.type === "FIXED_VOLUME_PROFILE" || drawing.type === "ANCHORED_VWAP") setLineStyle(null);
     setStyleId(id);
     if (drawing.type === "TREND_LINE" || drawing.type === "FIB_RETRACEMENT" || drawing.type === "AB_CD") {
       setLineStyle(cloneLineDrawingStyle(drawing.style));
@@ -250,7 +253,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
     if (!styleDrawing || !await state.update(styleDrawing.id, { style })) return false;
     if (styleDrawing.type === "AB_CD" && "levels" in style) core.setAbcdPreferences(current => ({ ...current, defaultStyle: cloneFibonacciStyle(style) }));
     else if (styleDrawing.type === "FIB_RETRACEMENT" && "levels" in style) core.setDefaultFibonacciStyle(cloneFibonacciStyle(style));
-    else if (styleDrawing.type === "TREND_LINE" && "opacity" in style) core.setDefaultTrendLineStyle({ ...style });
+    else if (styleDrawing.type === "TREND_LINE" && "showStartPrice" in style) core.setDefaultTrendLineStyle({ ...style });
     return true;
   }
   return <>
@@ -314,6 +317,8 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
         drawingApiRef={text.apiRef} drawings={visibleDrawings} drawingTool={tool} onDrawingToolChange={arm} selectedDrawingId={selected}
         onSelectedDrawingIdChange={select} onCreateDrawing={(type, geometry) => void create(type, geometry)}
         onUpdateDrawing={(id, geometry) => void state.update(id, { geometry })} onDeleteDrawing={id => void remove(id)}
+        onArmAvwap={() => { void armDrawing("ANCHORED_VWAP"); }}
+        onPlaceAvwap={bar => void create("ANCHORED_VWAP", anchoredVwapGeometry(bar))}
         onPlaceText={text.place} onPlaceArrow={(type, anchor) => void create(type, { anchor })}
         onCreateAbcd={geometry => void create("AB_CD", geometry)} onOpenDrawingStyle={openDrawing}
         drawingNudgePreviews={commands.nudgePreviews} drawingEditingLocked={commands.nudging || blocked}
@@ -349,6 +354,7 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
       {active && showObjects ? <aside className="absolute right-2 top-2 z-40 flex max-h-[calc(100%-1rem)] w-64 max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-lg border bg-card shadow-lg">
         <header className="flex items-center gap-1 border-b px-2 py-1">
           <h3 className="mr-auto text-sm font-semibold">{t.drawingObjects}</h3>
+          <AnchoredVwapShortcutButton />
           <Button size="sm" variant="ghost" disabled={inactiveTools || !state.drawings.length} className="text-negative"
             onClick={() => void text.discard().then(state.clear).then(ok => { if (ok) select(null); })}>{t.clearDrawingsShort}</Button>
           <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t.closeDrawingObjects} onClick={() => setShowObjects(false)}>
@@ -380,6 +386,8 @@ export function ReplaySecondaryPane({ pane, core, rect, active, period, sequence
       onAdopt={text.adopt} register={text.register} isCurrent={text.guard()} templates={core.textTemplates} onTemplatesChange={core.setTextTemplates}
       onPreview={text.preview} onClose={text.close} onRemove={state.removeText}
       onSave={async (...args) => { const drawing = await state.saveText(...args); select(drawing.id); core.setDefaultTextStyle(drawing.style); return drawing; }} /> : null}
+    {styleDrawing?.type === "ANCHORED_VWAP" && <AnchoredVwapSettings key={styleDrawing.id} drawing={styleDrawing} anchoredVwap={core.anchoredVwap}
+      onSave={style => state.update(styleDrawing.id, { style })} onClose={() => setStyleId(null)} />}
     {styleDrawing?.type === "FIXED_VOLUME_PROFILE" && <FixedVolumeProfileSettings key={styleDrawing.id} style={styleDrawing.style}
       onClose={closeDrawing} onSave={(style) => state.update(styleDrawing.id, { style })} />}
     {styleDrawing && isArrowDrawing(styleDrawing) ? <ArrowSettingsDialog key={styleDrawing.id} drawing={styleDrawing}

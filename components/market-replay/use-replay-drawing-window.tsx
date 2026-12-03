@@ -1,5 +1,6 @@
 "use client";
 import { isArrowDrawing, isArrowDrawingType, type AbcdGeometry, type ArrowDrawingType, type ArrowGeometry } from "@/lib/market-replay/chart-drawings";
+
 import { DEFAULT_VOLUME_PROFILE_STYLE } from "@/lib/market-replay/volume-profile-style";
 
 import type { ReplayViewportSnapshot } from "@/lib/market-replay/chart-range";
@@ -36,7 +37,7 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
     setDrawingToolOpen, setDrawingTool, drawings, setDrawings, setClearingDrawings, clearingDrawingsRef,
     setDrawingError, setSelectedDrawingId, setDrawingObjectsOpen, setRectangleStyleId, setArrowStyleId, arrowPreferences, styleDrawingId, setStyleDrawingId,
     styleDraft, setStyleDraft, pendingDrawingIds, setPendingDrawingIds, emaSettingsLoaded, abrSettingsLoaded,
-    chartVisibility, setChartVisibility, abcdPreferences, defaultRectangleStyle, defaultTrendLineStyle, defaultFibonacciStyle, openTextDrawing,
+    chartVisibility, setChartVisibility, abcdPreferences, anchoredVwap, defaultRectangleStyle, defaultTrendLineStyle, defaultFibonacciStyle, openTextDrawing,
     finishText, discardText, requestTextSettings, drawingWriteScope, drawingScopeGuard, drawingsLive,
     indicatorWarmupCountRef, marketSession, marketCache,
     getDisplayCache, windowCache, barsRef, warmupBarsRef, playbackDisplayRef, currentSourceBarRef, viewChangingRef,
@@ -92,12 +93,14 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
   const armTrendLine = useCallback(() => armDrawing(DRAWING_TYPE_TREND_LINE), [armDrawing]);
   const armFibonacciRetracement = useCallback(() => armDrawing(DRAWING_TYPE_FIB_RETRACEMENT), [armDrawing]);
 
-  const createDrawing = useCallback(async (type: TwoPointDrawingTool | ArrowDrawingType | "AB_CD", geometry: TrendLineGeometry | ArrowGeometry | AbcdGeometry) => runDrawingWrite(drawingWriteScope, async () => {
+  const defaultAvwapStyle = anchoredVwap.preferences.defaultStyle;
+  const createDrawing = useCallback(async (type: TwoPointDrawingTool | ArrowDrawingType | "AB_CD" | "ANCHORED_VWAP", geometry: TrendLineGeometry | ArrowGeometry | AbcdGeometry) => runDrawingWrite(drawingWriteScope, async () => {
     if (clearingDrawingsRef.current) return;
     const temporaryId = createLocalDrawingId("temporary");
     const now = new Date().toISOString();
     const style = isArrowDrawingType(type) ? { ...arrowPreferences[type].defaultStyle }
       : type === "AB_CD" ? cloneFibonacciStyle(abcdPreferences.defaultStyle)
+      : type === "ANCHORED_VWAP" ? { ...defaultAvwapStyle }
       : type === "FIXED_VOLUME_PROFILE" ? DEFAULT_VOLUME_PROFILE_STYLE
       : type === DRAWING_TYPE_RECTANGLE ? { ...defaultRectangleStyle } : type === DRAWING_TYPE_TREND_LINE
       ? { ...defaultTrendLineStyle }
@@ -126,7 +129,7 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
     } finally {
       setDrawingPending(temporaryId, false);
     }
-  }), [dataset.id, drawingWriteScope, arrowPreferences, abcdPreferences, defaultRectangleStyle, defaultFibonacciStyle, defaultTrendLineStyle, setDrawingPending, fetch, clearingDrawingsRef, setDrawingError, setDrawings, setSelectedDrawingId]);
+  }), [dataset.id, drawingWriteScope, arrowPreferences, abcdPreferences, defaultAvwapStyle, defaultRectangleStyle, defaultFibonacciStyle, defaultTrendLineStyle, setDrawingPending, fetch, clearingDrawingsRef, setDrawingError, setDrawings, setSelectedDrawingId]);
 
   const updateDrawing = useCallback(async (
     id: string,
@@ -143,7 +146,9 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
       if ((!patch.geometry || JSON.stringify(patch.geometry) === JSON.stringify(previous.geometry))
         && (!patch.style || JSON.stringify(patch.style) === JSON.stringify(previous.style))) return true;
       const optimistic = { ...previous, ...patch, updatedAt: new Date().toISOString() } as MarketDrawing;
-      setDrawings((current) => current.map((drawing) => drawing.id === id ? optimistic : drawing));
+      if (previous.type !== "ANCHORED_VWAP" || !patch.geometry) {
+        setDrawings((current) => current.map((drawing) => drawing.id === id ? optimistic : drawing));
+      }
       setDrawingPending(id, true);
       try {
         const response = await fetch(`/api/market-datasets/${dataset.id}/drawings/${id}`, {
@@ -225,7 +230,7 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
     setSelectedDrawingId(id);
     if (drawing.type === DRAWING_TYPE_TEXT) { openTextDrawing(drawing, inlineText); return; }
     if (drawing.type === DRAWING_TYPE_RECTANGLE) { setRectangleStyleId(id); return; }
-    if (drawing.type === "FIXED_VOLUME_PROFILE") { setStyleDraft(null); setStyleDrawingId(id); return; }
+    if (drawing.type === "FIXED_VOLUME_PROFILE" || drawing.type === "ANCHORED_VWAP") { setStyleDraft(null); setStyleDrawingId(id); return; }
     if (isArrowDrawing(drawing)) { setArrowStyleId(id); return; }
     setStyleDrawingId(id);
     setStyleDraft(drawing.type === DRAWING_TYPE_TREND_LINE

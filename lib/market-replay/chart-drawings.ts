@@ -13,14 +13,15 @@ export const DRAWING_TYPE_TEXT = "TEXT" as const;
 export const DRAWING_TYPE_ARROW_UP = "ARROW_UP" as const;
 export const DRAWING_TYPE_ARROW_DOWN = "ARROW_DOWN" as const;
 export const DRAWING_TYPE_ABCD = "AB_CD" as const;
+export const DRAWING_TYPE_AVWAP = "ANCHORED_VWAP" as const;
 export const DRAWING_TYPE_VOLUME_PROFILE = "FIXED_VOLUME_PROFILE" as const;
 export const TREND_LINE_STYLES = ["SOLID", "DASHED", "DOTTED"] as const;
-export const DRAWING_TYPES = [DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_FIB_RETRACEMENT, DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_ARROW_UP, DRAWING_TYPE_ARROW_DOWN, DRAWING_TYPE_ABCD, DRAWING_TYPE_VOLUME_PROFILE] as const;
+export const DRAWING_TYPES = [DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_FIB_RETRACEMENT, DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, DRAWING_TYPE_ARROW_UP, DRAWING_TYPE_ARROW_DOWN, DRAWING_TYPE_ABCD, DRAWING_TYPE_VOLUME_PROFILE, DRAWING_TYPE_AVWAP] as const;
 
 export type DrawingType = (typeof DRAWING_TYPES)[number];
 export type DrawingTool = DrawingType;
 export type ArrowDrawingType = typeof DRAWING_TYPE_ARROW_UP | typeof DRAWING_TYPE_ARROW_DOWN;
-export type TwoPointDrawingTool = Exclude<DrawingTool, "TEXT" | ArrowDrawingType | typeof DRAWING_TYPE_ABCD>;
+export type TwoPointDrawingTool = Exclude<DrawingTool, "TEXT" | ArrowDrawingType | typeof DRAWING_TYPE_ABCD | typeof DRAWING_TYPE_AVWAP>;
 export function isArrowDrawingType(type: string): type is ArrowDrawingType {
   return type === DRAWING_TYPE_ARROW_UP || type === DRAWING_TYPE_ARROW_DOWN;
 }
@@ -145,9 +146,12 @@ export const DEFAULT_TEXT_STYLE: TextDrawingStyle = {
 export function normalizeDrawingText(text: string) { return text.replace(/\r\n?/g, "\n"); }
 export type FixedVolumeProfileDrawing = Omit<TrendLineDrawing, "type" | "style"> & { type: typeof DRAWING_TYPE_VOLUME_PROFILE; style: VolumeProfileStyle };
 export type TwoPointDrawing = TrendLineDrawing | FibonacciRetracementDrawing | RectangleDrawing | FixedVolumeProfileDrawing;
-export type MarketDrawing = TwoPointDrawing | TextDrawing | ArrowDrawing | AbcdDrawing;
+export type AnchoredVwapDrawing = Omit<TrendLineDrawing, "type" | "geometry" | "style"> & {
+  type: typeof DRAWING_TYPE_AVWAP; geometry: ArrowGeometry; style: AnchoredVwapStyle;
+};
+export type MarketDrawing = TwoPointDrawing | TextDrawing | ArrowDrawing | AbcdDrawing | AnchoredVwapDrawing;
 export type DrawingGeometry = TrendLineGeometry | TextGeometry | ArrowGeometry | AbcdGeometry;
-export type MarketDrawingStyle = TrendLineStyle | FibonacciRetracementStyle | RectangleStyle | TextDrawingStyle | ArrowStyle | VolumeProfileStyle;
+export type MarketDrawingStyle = TrendLineStyle | FibonacciRetracementStyle | RectangleStyle | TextDrawingStyle | ArrowStyle | VolumeProfileStyle | AnchoredVwapStyle;
 type NewDrawing<T> = T extends MarketDrawing ? Omit<T, "id" | "createdAt" | "updatedAt"> : never;
 export type NewMarketDrawing = NewDrawing<MarketDrawing>;
 export function twoPointDrawingInput(datasetId: string, type: TwoPointDrawingTool, geometry: TrendLineGeometry,
@@ -292,6 +296,33 @@ export const trendLineStyleSchema = z.object({
   showStartPrice: z.boolean(),
   showEndPrice: z.boolean(),
 }).strict();
+export const anchoredVwapStyleSchema = trendLineStyleSchema.omit({ showStartPrice: true, showEndPrice: true });
+// Older drawings and browser templates may still have the removed per-curve switch.
+const storedAnchoredVwapStyleSchema = anchoredVwapStyleSchema.extend({ visible: z.boolean().optional() })
+  .transform(({ color, opacity, width, lineStyle }) => ({ color, opacity, width, lineStyle }));
+export type AnchoredVwapStyle = z.infer<typeof anchoredVwapStyleSchema>;
+export const DEFAULT_AVWAP_STYLE: AnchoredVwapStyle = { color: DEFAULT_TREND_LINE_STYLE.color,
+  opacity: DEFAULT_TREND_LINE_STYLE.opacity, width: DEFAULT_TREND_LINE_STYLE.width, lineStyle: DEFAULT_TREND_LINE_STYLE.lineStyle };
+const anchoredVwapPreferencesSchema = z.object({
+  defaultStyle: storedAnchoredVwapStyleSchema,
+  templates: z.array(z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(50),
+    style: storedAnchoredVwapStyleSchema }).strict()).max(50),
+}).strict();
+export type AnchoredVwapPreferences = z.infer<typeof anchoredVwapPreferencesSchema>;
+export type AnchoredVwapTemplate = AnchoredVwapPreferences["templates"][number];
+
+export function parseAnchoredVwapPreferences(value: string | null): AnchoredVwapPreferences {
+  try {
+    const parsed = anchoredVwapPreferencesSchema.safeParse(value ? JSON.parse(value) : null);
+    if (parsed.success) return parsed.data;
+  } catch { /* Invalid or unavailable storage uses independent AVWAP defaults. */ }
+  return { defaultStyle: DEFAULT_AVWAP_STYLE, templates: [] };
+}
+
+const anchoredVwapGeometrySchema = arrowGeometrySchema.refine(({ anchor }) => anchor.sourceSequence !== null);
+export function anchoredVwapGeometry(bar: AggregatedMarketBarData): ArrowGeometry {
+  return { anchor: { sourceSequence: bar.firstSequence, timestamp: bar.timestamp, price: bar.close } };
+}
 const storedVolumeProfileStyleSchema = z.union([volumeProfileStyleSchema, trendLineStyleSchema.transform(() => DEFAULT_VOLUME_PROFILE_STYLE)]);
 
 export const rectangleStyleSchema = z.object({
@@ -365,6 +396,8 @@ export const fibonacciRetracementPreferencesSchema = z.object({
 }).strict();
 
 export const createMarketDrawingSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal(DRAWING_TYPE_AVWAP), clientId: z.string().uuid().optional(), geometry: anchoredVwapGeometrySchema,
+    style: storedAnchoredVwapStyleSchema.default(DEFAULT_AVWAP_STYLE) }).strict(),
   z.object({ type: z.literal(DRAWING_TYPE_VOLUME_PROFILE), clientId: z.string().uuid().optional(),
     geometry: trendLineGeometrySchema.refine(validFixedVolumeProfileGeometry),
     style: storedVolumeProfileStyleSchema.default(DEFAULT_VOLUME_PROFILE_STYLE) }).strict(),
@@ -398,7 +431,7 @@ export const createMarketDrawingSchema = z.discriminatedUnion("type", [
 
 export const updateMarketDrawingSchema = z.object({
   geometry: z.union([trendLineGeometrySchema, textGeometrySchema, arrowGeometrySchema, abcdGeometrySchema]).optional(),
-  style: z.union([volumeProfileStyleSchema, trendLineStyleSchema, fibonacciRetracementStyleSchema, rectangleStyleSchema, textDrawingStyleSchema, arrowStyleSchema]).optional(),
+  style: z.union([storedAnchoredVwapStyleSchema, volumeProfileStyleSchema, trendLineStyleSchema, fibonacciRetracementStyleSchema, rectangleStyleSchema, textDrawingStyleSchema, arrowStyleSchema]).optional(),
 }).strict().refine((value) => value.geometry !== undefined || value.style !== undefined);
 
 type StoredDrawing = {
@@ -420,6 +453,8 @@ export function serializeMarketDrawing(record: StoredDrawing): MarketDrawing {
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
+  if (record.type === DRAWING_TYPE_AVWAP) return { ...base, type: DRAWING_TYPE_AVWAP,
+    geometry: anchoredVwapGeometrySchema.parse(JSON.parse(record.geometry)), style: storedAnchoredVwapStyleSchema.parse(JSON.parse(record.style)) };
   if (record.type === DRAWING_TYPE_ABCD) return { ...base, type: DRAWING_TYPE_ABCD,
     geometry: abcdGeometrySchema.parse(JSON.parse(record.geometry)), style: fibonacciRetracementStyleSchema.parse(JSON.parse(record.style)) };
   if (isArrowDrawingType(record.type)) return { ...base, type: record.type,
@@ -479,6 +514,7 @@ export function drawingStyleMatchesType(type: DrawingType, style: MarketDrawingS
   if (isArrowDrawingType(type)) return arrowStyleSchema.safeParse(style).success;
   if (type === DRAWING_TYPE_TEXT) return textDrawingStyleSchema.safeParse(style).success;
   if (type === DRAWING_TYPE_RECTANGLE) return rectangleStyleSchema.safeParse(style).success;
+  if (type === DRAWING_TYPE_AVWAP) return anchoredVwapStyleSchema.safeParse(style).success;
   if (type === DRAWING_TYPE_VOLUME_PROFILE) return volumeProfileStyleSchema.safeParse(style).success;
   return type === DRAWING_TYPE_TREND_LINE
     ? trendLineStyleSchema.safeParse(style).success
@@ -487,6 +523,7 @@ export function drawingStyleMatchesType(type: DrawingType, style: MarketDrawingS
 
 export function drawingGeometryMatchesType(type: string, geometry: DrawingGeometry) {
   if (!DRAWING_TYPES.includes(type as DrawingType)) return false;
+  if (type === DRAWING_TYPE_AVWAP) return anchoredVwapGeometrySchema.safeParse(geometry).success;
   if (type === DRAWING_TYPE_ABCD) return abcdGeometrySchema.safeParse(geometry).success;
   if (isArrowDrawingType(type)) return arrowGeometrySchema.safeParse(geometry).success;
   if (type === DRAWING_TYPE_TEXT) return textGeometrySchema.safeParse(geometry).success;

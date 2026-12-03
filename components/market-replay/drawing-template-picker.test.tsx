@@ -7,6 +7,7 @@ const rt = vi.hoisted(() => ({ index: 0, slots: [] as unknown[], stop: vi.fn(), 
   onKey: null as ((event: object) => void) | null, onCancel: null as (() => void) | null,
   bindings: {} as Record<string, Record<string, object>>, cleanups: [] as (() => void)[] }));
 vi.mock("react", async original => ({ ...await original<object>(),
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useId: () => "picker-error", useEffect: (effect: () => void | (() => void)) => { const cleanup = effect(); if (cleanup) rt.cleanups.push(cleanup); },
   useRef: (initial: unknown) => { const index = rt.index++; if (!(index in rt.slots)) rt.slots[index] = { current: initial }; return rt.slots[index]; },
   useState: (initial: unknown) => { const index = rt.index++; if (!(index in rt.slots)) rt.slots[index] = initial;

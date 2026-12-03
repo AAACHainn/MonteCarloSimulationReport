@@ -33,12 +33,17 @@ import { formatRMultiple, protectiveOrderRReference, rMultipleAtPrice } from "@/
 import { layoutPriceLineLabels } from "@/lib/market-replay/price-lines";
 import { isReplayPaneMaximizeGesture } from "@/lib/market-replay/keyboard-shortcuts";
 import { useProtectiveLineDisplay } from "./use-protective-line-display";
+import { useAnchoredVwapChart } from "./use-anchored-vwap-chart";
 import { useVolumeProfileChart } from "./use-volume-profile-chart";
 
 export function ReplayChart(props: ReplayChartProps) {
   const core = useReplayChartCore(props);
   const setup = useReplayChartSetup(core);
   const profiles = useVolumeProfileChart(core, props);
+  const avwap = useAnchoredVwapChart(core, props);
+  const vwapCopy = copy.marketReplay.anchoredVwap;
+  const vwapStatus = avwap.error ?? (avwap.loading ? vwapCopy.loading : avwap.empty ? vwapCopy.empty : null);
+  const vwapMissing = !avwap.error && !avwap.loading && avwap.missing > 0 ? vwapCopy.missing(avwap.missing) : null;
   useReplayChartClipboard(core);
   useReplayChartDrawingPointer(core);
   useReplayChartMeasurement(core);
@@ -82,7 +87,7 @@ export function ReplayChart(props: ReplayChartProps) {
   return (
     <div
       ref={interactionRef}
-      tabIndex={-1}
+      tabIndex={props.onArmAvwap ? 0 : -1}
       data-drawing-nudge-chart
       className="relative h-full min-h-0 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       onContextMenu={openContextMenu}
@@ -101,6 +106,9 @@ export function ReplayChart(props: ReplayChartProps) {
       }}
       onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
         if (!(event.target as HTMLElement).closest("[data-context-menu]")) setContextMenu(null);
+        if (props.onArmAvwap && event.button === 0 && containerRef.current?.contains(event.target as Node)) {
+          interactionRef.current?.focus({ preventScroll: true });
+        }
       }}
     >
       <div
@@ -111,13 +119,18 @@ export function ReplayChart(props: ReplayChartProps) {
         data-bar-count={bars.length}
         data-visible-bar-count={visibleBars.length}
       />
-      {props.drawingTool === "FIXED_VOLUME_PROFILE" && <p role="status" className="pointer-events-none absolute bottom-12 left-3 right-3 z-10 w-fit max-w-[calc(100%-1.5rem)] rounded border bg-card px-2 py-1 text-xs text-foreground">
-        {copy.marketReplay.volumeProfile.picking}
+      {(props.drawingTool === "FIXED_VOLUME_PROFILE" || props.drawingTool === "ANCHORED_VWAP") && <p role="status" className="pointer-events-none absolute bottom-12 left-3 right-3 z-10 w-fit max-w-[calc(100%-1.5rem)] rounded border bg-card px-2 py-1 text-xs text-foreground">
+        {props.drawingTool === "ANCHORED_VWAP" ? vwapCopy.picking : copy.marketReplay.volumeProfile.picking}
       </p>}
       {(profiles.error || profiles.outsideRth) && <Alert role={profiles.error ? "alert" : "status"}
         className="absolute bottom-24 left-3 z-10 flex w-auto max-w-[calc(100%-1.5rem)] items-center gap-2 bg-card px-2 py-1 text-xs">
         <span>{profiles.error ?? copy.marketReplay.volumeProfile.outsideRth}</span>
         {profiles.error && <Button variant="outline" size="sm" onClick={profiles.retry}>{copy.marketReplay.volumeProfile.retry}</Button>}
+      </Alert>}
+      {(vwapStatus || vwapMissing) && <Alert role={avwap.error ? "alert" : "status"}
+        className="absolute bottom-36 left-3 z-10 flex w-auto max-w-[calc(100%-1.5rem)] items-center gap-2 bg-card px-2 py-1 text-xs">
+        <span>{vwapStatus}{vwapStatus && vwapMissing && " · "}{vwapMissing}</span>
+        {avwap.error && <Button variant="outline" size="sm" onClick={avwap.retry}>{vwapCopy.retry}</Button>}
       </Alert>}
       <Dialog open={tradeBlockReason !== null} title={copy.propPractice.orderBlockedTitle} description={tradeBlockReason ?? undefined} className="max-w-md" onClose={() => setTradeBlockReason(null)}>
         <div className="flex justify-end"><Button onClick={() => setTradeBlockReason(null)}>{copy.common.confirm}</Button></div>

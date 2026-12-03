@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useReplayChartDrawingPointer } from "./use-replay-chart-drawing-pointer";
 import type { useReplayChartCore } from "./use-replay-chart-core";
-import { DEFAULT_ABCD_STYLE, DEFAULT_ARROW_STYLES, type AbcdDrawing, type MarketDrawing, type ArrowDrawing, type DrawingTool } from "@/lib/market-replay/chart-drawings";
+import { DEFAULT_ABCD_STYLE, DEFAULT_ARROW_STYLES, DEFAULT_AVWAP_STYLE, type AbcdDrawing, type MarketDrawing, type ArrowDrawing, type DrawingTool } from "@/lib/market-replay/chart-drawings";
 import { DEFAULT_VOLUME_PROFILE_STYLE } from "@/lib/market-replay/volume-profile-style";
 import type { AbcdHit, AbcdPreview } from "@/lib/market-replay/abcd-primitive";
 import type { AbcdDraft } from "@/lib/market-replay/abcd-interaction";
@@ -12,6 +12,9 @@ vi.mock("react", () => ({
   useRef: (current: unknown) => ({ current }),
   useEffect: (effect: () => (() => void) | void) => { effects.cleanup = effect() ?? effects.cleanup; },
 }));
+vi.mock("./anchored-vwap-shortcut", () => ({ useAnchoredVwapShortcut: () => ({ effective: {
+  code: "KeyV", shiftKey: true, ctrlKey: false, altKey: false, metaKey: false,
+} }) }));
 vi.mock("@/lib/market-replay/keyboard-shortcuts", async importOriginal => ({
   ...await importOriginal<object>(), hasVisibleReplayDialog: () => false, isReplayShortcutInputTarget: () => false,
 }));
@@ -35,7 +38,7 @@ function setup(tool: DrawingTool | null = null) {
     addEventListener: (type: string, fn: (event: never) => void) => listeners.set(type, fn), removeEventListener: (type: string) => listeners.delete(type) };
   vi.stubGlobal("document", { activeElement: interaction });
   const bars = Array.from({ length: 5 }, (_, index) => ({ timestamp: `2026-10-01T00:0${index}:00.000Z`,
-    bucketEnd: `2026-10-01T00:0${index + 1}:00.000Z`, firstSequence: index, lastSequence: index }));
+    bucketEnd: `2026-10-01T00:0${index + 1}:00.000Z`, firstSequence: index, lastSequence: index, close: 100 }));
   const timeline = new DrawingTimelineLocator(); timeline.setTimeline(bars, 60);
   const chart = { timeScale: () => ({ width: () => 500, coordinateToLogical: (x: number) => (x - 100) / 10, getVisibleLogicalRange: () => ({ from: 0, to: 4 }),
     logicalToCoordinate: (index: number) => index * 10 + 100 }), panes: () => [{ getHeight: () => 300 }], applyOptions: vi.fn() };
@@ -44,6 +47,9 @@ function setup(tool: DrawingTool | null = null) {
     hitTestAt: vi.fn((): AbcdHit | null => null) };
   const profile = { setCursor: vi.fn(), hitTestAt: vi.fn((): { drawingId: string; part: "start" | "end"; priority: number; distance: number } | null => null),
     getDrawingCoordinates: () => ({ start: { x: 100, y: 281 }, end: { x: 120, y: 281 } }) };
+  const avwap = { setCursor: vi.fn(), setPreview: vi.fn(), setHovered: vi.fn(), hasVisibleStart: vi.fn(() => false),
+    anchorPoint: () => ({ x: 120, y: 100 }),
+    hitTestAt: vi.fn((): { drawingId: string; part: "start" | "line"; priority: number; distance: number } | null => null) };
   const core = {
     visibilityScope: "scope", containerRef: ref({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }), interactionRef: ref(interaction),
     chartRef: ref(chart), candleRef: ref({ coordinateToPrice: (y: number) => y, priceToCoordinate: (price: number) => price }),
@@ -51,7 +57,8 @@ function setup(tool: DrawingTool | null = null) {
     textPrimitiveRef: ref(null), textEditRef: ref(null), textClicks: ref({ clear: vi.fn(), released: vi.fn() }), textDragRef: ref(null),
     onPlaceTextRef: ref(vi.fn()), arrowPrimitiveRef: ref(arrow), arrowDragRef: ref<unknown>(null), onPlaceArrowRef: ref(vi.fn()),
     abcdPrimitiveRef: ref(abcd), abcdDraftRef: ref<AbcdDraft | null>(null), abcdPreviewRef: ref<AbcdPreview | null>(null), onCreateAbcdRef: ref(vi.fn()),
-    volumeProfilePrimitiveRef: ref(profile), drawingTool: tool,
+    volumeProfilePrimitiveRef: ref(profile), drawingTool: tool, anchoredVwapPrimitiveRef: ref(avwap),
+    onPlaceAvwapRef: ref(vi.fn()), onArmAvwapRef: ref(vi.fn()),
     barsRef: ref(bars), drawingTimelineRef: ref(timeline), drawingSessionRef: ref({ mode: "TWENTY_FOUR_SEVEN", timezone: "UTC", openMinute: null, closeMinute: null, weekdays: [0, 1, 2, 3, 4, 5, 6] }),
     measurementArmedRef: ref(false), drawingToolRef: ref<DrawingTool | null>(tool), drawingsRef: ref<MarketDrawing[]>([drawing]), drawingGroupsRef: ref({ text: [] }),
     selectedDrawingIdRef: ref<string | null>(null), onDrawingToolChangeRef: ref(vi.fn()), onSelectedDrawingIdChangeRef: ref(vi.fn()),
@@ -65,8 +72,67 @@ function setup(tool: DrawingTool | null = null) {
     shiftKey: false, timeStamp: 100, target: { closest: () => null }, preventDefault: vi.fn(),
     stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn() });
   const emit = (type: string, value: object) => { const fn = listeners.get(type) ?? windowListeners.get(type); if (!fn) throw new Error(`Missing listener ${type}`); fn({ ...value, type } as never); };
-  return { core, chart, arrow, abcd, profile, event, emit, flush, frames };
+  return { core, chart, arrow, abcd, profile, avwap, event, emit, flush, frames };
 }
+
+describe("anchored VWAP pointer and keyboard", () => {
+  it("shows a hovered handle in the chart and clears it on leave", () => {
+    const s = setup();
+    s.avwap.hasVisibleStart.mockReturnValue(true);
+    s.avwap.hitTestAt.mockReturnValue({ drawingId: "vwap", part: "start", distance: 0, priority: 3 });
+    s.emit("pointermove", s.event(120, 100));
+    s.flush();
+    expect(s.avwap.setHovered).toHaveBeenLastCalledWith("vwap");
+    s.emit("pointerleave", s.event());
+    expect(s.avwap.setHovered).toHaveBeenLastCalledWith(null);
+  });
+
+  it("uses Shift+V only while the chart is focused and ignores repeats", () => {
+    const s = setup();
+    const event = { ...s.event(), key: "V", code: "KeyV", shiftKey: true, ctrlKey: false, altKey: false, metaKey: false };
+    s.emit("keydown", event);
+    s.emit("keydown", { ...event, repeat: true });
+    vi.stubGlobal("document", { activeElement: {} });
+    s.emit("keydown", event);
+    expect(s.core.onArmAvwapRef.current).toHaveBeenCalledOnce();
+  });
+
+  it("chooses a single visible source anchor using the keyboard", () => {
+    const s = setup("ANCHORED_VWAP");
+    s.emit("keydown", { ...s.event(), key: "ArrowLeft" });
+    s.emit("keydown", { ...s.event(), key: "Enter" });
+    expect(s.core.onPlaceAvwapRef.current).toHaveBeenCalledOnce();
+    expect(s.core.onPlaceAvwapRef.current).toHaveBeenCalledWith(expect.objectContaining({ firstSequence: 3 }));
+    expect(s.core.drawingToolRef.current).toBeNull();
+    expect(s.avwap.setCursor).toHaveBeenLastCalledWith(null);
+  });
+
+  it("drags an anchor to a real source bar and saves only on release", () => {
+    const s = setup();
+    s.core.drawingsRef.current = [{ ...drawing, id: "vwap", type: "ANCHORED_VWAP", style: DEFAULT_AVWAP_STYLE }];
+    s.avwap.hitTestAt.mockReturnValue({ drawingId: "vwap", part: "start", distance: 0, priority: 3 });
+    s.emit("pointerdown", s.event(120, 100));
+    s.emit("pointermove", s.event(140, 80));
+    s.flush();
+    expect(s.avwap.setPreview).toHaveBeenLastCalledWith({ id: "vwap", bar: expect.objectContaining({ firstSequence: 4 }) });
+    expect(s.core.onUpdateDrawingRef.current).not.toHaveBeenCalled();
+    s.emit("pointerup", s.event(140, 80));
+    expect(s.core.onUpdateDrawingRef.current).toHaveBeenCalledOnce();
+    expect(s.core.onUpdateDrawingRef.current).toHaveBeenCalledWith("vwap", {
+      anchor: { sourceSequence: 4, timestamp: "2026-10-01T00:04:00.000Z", price: 100 },
+    });
+  });
+
+  it("does not re-anchor within the starting display candle when the plotted start follows the anchor", () => {
+    const s = setup();
+    s.core.drawingsRef.current = [{ ...drawing, id: "vwap", type: "ANCHORED_VWAP",
+      geometry: { anchor: { ...anchor, sourceSequence: 1 } }, style: DEFAULT_AVWAP_STYLE }];
+    s.avwap.hitTestAt.mockReturnValue({ drawingId: "vwap", part: "start", distance: 0, priority: 3 });
+    s.emit("pointerdown", s.event(120, 100));
+    s.emit("pointerup", s.event(124, 92));
+    expect(s.core.onUpdateDrawingRef.current).not.toHaveBeenCalled();
+  });
+});
 
 describe("fixed volume profile pointer", () => {
   it("leaves Enter alone after focus moves to another control", () => {

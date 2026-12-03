@@ -20,7 +20,7 @@ export function translateDrawing(source: MarketDrawing, options: {
   keepCandleOffsets?: boolean;
 }): MarketDrawing | null {
   const { bars, timeline, anchorAt, movePrice, keepCandleOffsets } = options;
-  if (source.type === "FIXED_VOLUME_PROFILE") return null;
+  if (source.type === "FIXED_VOLUME_PROFILE" || source.type === "ANCHORED_VWAP") return null;
   const drawing = cloneDrawingValue(source);
   for (const anchor of drawingAnchors(drawing)) {
     if (bars) {

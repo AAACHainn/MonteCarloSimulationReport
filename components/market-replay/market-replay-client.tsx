@@ -46,6 +46,9 @@ import { ReplayPlaybackBar } from "@/components/market-replay/replay-playback-ba
 import { RectangleSettingsDialog } from "./rectangle-controls";
 import { AbcdSettingsDialog } from "./abcd-settings-dialog";
 import { LineSettingsDialog } from "./line-settings-dialog";
+import { AnchoredVwapIcon, AnchoredVwapSettings } from "./anchored-vwap-settings";
+import { AnchoredVwapShortcutButton } from "./anchored-vwap-shortcut";
+import { anchoredVwapGeometry } from "@/lib/market-replay/chart-drawings";
 import { FixedVolumeProfileSettings } from "./volume-profile-style-fields";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -106,7 +109,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
     candleCountdownEnabled, setCandleCountdownEnabled, barCountConfig, setBarCountConfig, chartVisibility, defaultRectangleStyle,
     setDefaultRectangleStyle, rectangleTemplates, setRectangleTemplates, arrowStyleId, setArrowStyleId, arrowPreferences, setArrowPreferences, setDefaultTextStyle, textTemplates, setTextTemplates,
     defaultTrendLineStyle, setDefaultTrendLineStyle, trendLineTemplates, setTrendLineTemplates, defaultFibonacciStyle, setDefaultFibonacciStyle,
-    fibonacciTemplates, setFibonacciTemplates, abcdPreferences, setAbcdPreferences, displayUtcOffsetMinutes, setDisplayUtcOffsetMinutes, textDrawing, drawingWriteScope,
+    fibonacciTemplates, setFibonacciTemplates, abcdPreferences, setAbcdPreferences, anchoredVwap, displayUtcOffsetMinutes, setDisplayUtcOffsetMinutes, textDrawing, drawingWriteScope,
     drawingsLive, visibleBarCountConfig, chartMarketSession, barCountRthSession,
   } = core;
   const {
@@ -183,7 +186,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
   useDrawingStyleShortcuts({ drawings: visibleDrawings, selectedDrawingId, drawingTool, scope: drawingWriteScope, active: activePane === 1,
     disabled: drawingCommandsDisabled || drawingCommands.pasteUnconfirmed || drawingCommands.pending,
     templates: { TREND_LINE: trendLineTemplates, FIB_RETRACEMENT: fibonacciTemplates, RECTANGLE: rectangleTemplates,
-      TEXT: textTemplates, AB_CD: abcdPreferences.templates, ARROW_UP: arrowPreferences.ARROW_UP.templates, ARROW_DOWN: arrowPreferences.ARROW_DOWN.templates },
+      TEXT: textTemplates, AB_CD: abcdPreferences.templates, ANCHORED_VWAP: anchoredVwap.preferences.templates, ARROW_UP: arrowPreferences.ARROW_UP.templates, ARROW_DOWN: arrowPreferences.ARROW_DOWN.templates },
     apply: (id, style, action) => updateDrawing(id, { style }, action),
   });
   async function flushPaneEdits() {
@@ -447,6 +450,8 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
             drawingTool={drawingTool}
             onDrawingToolChange={setDrawingTool}
             onPlaceText={textDrawing.place} drawingApiRef={textDrawing.apiRef}
+            onArmAvwap={() => { if (!drawingToolShortcutBlocked && !mainDrawingToolShortcutBlocked) void armDrawing("ANCHORED_VWAP"); }}
+            onPlaceAvwap={bar => void createDrawing("ANCHORED_VWAP", anchoredVwapGeometry(bar))}
             onPlaceArrow={(type, anchor) => void createDrawing(type, { anchor })}
             onCreateAbcd={geometry => void createDrawing("AB_CD", geometry)}
             abcdDraftStyle={abcdPreferences.defaultStyle}
@@ -515,6 +520,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
               <header className="flex items-center gap-2 border-b px-3 py-2.5">
                 <ListTree className="h-4 w-4 text-slate-500 dark:text-muted-foreground" />
                 <h3 className="text-sm font-semibold text-slate-950 dark:text-foreground">{copy.marketReplay.drawingObjects}</h3>
+                <AnchoredVwapShortcutButton />
                 <Button type="button" variant="ghost" size="sm" disabled={clearingDrawings || drawingCommands.nudging || Boolean(pendingDrawingIds.size) || !drawings.length}
                   data-text-delete="all" aria-label={copy.marketReplay.clearDrawings} className="ml-auto text-red-600 dark:text-negative hover:bg-red-50 dark:hover:bg-negative-background hover:text-red-700 dark:hover:text-negative"
                   onClick={() => void clearDrawings()}>{copy.marketReplay.clearDrawingsShort}</Button>
@@ -549,7 +555,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
                         }
                       }}
                     >
-                      {drawing.type === "FIXED_VOLUME_PROFILE" ? <ChartBar className="h-4 w-4 shrink-0" aria-hidden="true" /> :
+                      {drawing.type === "ANCHORED_VWAP" ? <AnchoredVwapIcon /> : drawing.type === "FIXED_VOLUME_PROFILE" ? <ChartBar className="h-4 w-4 shrink-0" aria-hidden="true" /> :
                         drawing.type === "AB_CD" ? <Waypoints className="h-4 w-4 shrink-0" style={{ color: drawingColor }} aria-hidden="true" /> : isArrowDrawing(drawing) ? (drawing.type === "ARROW_UP"
                         ? <ArrowBigUp className="h-4 w-4 shrink-0" style={{ color: drawingColor }} aria-hidden="true" />
                         : <ArrowBigDown className="h-4 w-4 shrink-0" style={{ color: drawingColor }} aria-hidden="true" />)
@@ -558,7 +564,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
                         : drawing.type === DRAWING_TYPE_TEXT ? <TextIcon className="h-4 w-4 shrink-0" style={{ color: drawingColor }} aria-hidden="true" />
                         : <span className="flex h-4 w-4 shrink-0 items-center justify-center font-mono text-[9px] font-bold" style={{ color: drawingColor }}>Fib</span>}
                       <span className="min-w-0 flex-1 truncate font-medium">{drawingObjectName(drawing, index + 1)}</span>
-                      {drawing.type === "FIXED_VOLUME_PROFILE" || drawing.type === "AB_CD" || isArrowDrawing(drawing) || drawing.type === DRAWING_TYPE_RECTANGLE || drawing.type === DRAWING_TYPE_TEXT ? <Button type="button" variant="ghost" size="icon" disabled={pending}
+                      {drawing.type === "ANCHORED_VWAP" || drawing.type === "FIXED_VOLUME_PROFILE" || drawing.type === "AB_CD" || isArrowDrawing(drawing) || drawing.type === DRAWING_TYPE_RECTANGLE || drawing.type === DRAWING_TYPE_TEXT ? <Button type="button" variant="ghost" size="icon" disabled={pending}
                         data-text-settings={drawing.id} aria-label={drawingSettingsLabel(drawing)} onClick={event => { event.stopPropagation(); openDrawingStyle(drawing.id); }}>
                         <Settings2 className="h-4 w-4" aria-hidden="true" />
                       </Button> : null}
@@ -714,6 +720,8 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
       </Dialog>
       {(() => {
         const drawing = drawings.find(item => item.id === styleDrawingId);
+        if (drawing?.type === "ANCHORED_VWAP") return <AnchoredVwapSettings key={drawing.id} drawing={drawing} anchoredVwap={anchoredVwap}
+          onSave={style => updateDrawing(drawing.id, { style })} onClose={() => setStyleDrawingId(null)} />;
         if (drawing?.type === "FIXED_VOLUME_PROFILE") return <FixedVolumeProfileSettings key={drawing.id} style={drawing.style}
           onClose={() => setStyleDrawingId(null)} onSave={(style) => updateDrawing(drawing.id, { style })} />;
         if (drawing?.type === "AB_CD" && styleDraft && "levels" in styleDraft) return <AbcdSettingsDialog key={drawing.id}

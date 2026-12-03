@@ -9,23 +9,27 @@ import { Label } from "@/components/ui/label";
 import { LINE_STYLE_OPTIONS, StyleChoiceField, StyleColorField, StyleLineWidthField, StyleOpacityField, StyleOptionalColorField, StyleTemplateField } from "@/components/ui/style-controls";
 import { DRAWING_TYPE_FIB_RETRACEMENT, drawingStyleMatchesType, hasDuplicateEnabledFibonacciLevels,
   type TrendLineDrawing, type FibonacciRetracementDrawing, type TrendLineStyle, type FibonacciRetracementStyle,
-  type TrendLineTemplate, type FibonacciRetracementTemplate } from "@/lib/market-replay/chart-drawings";
+  type TrendLineTemplate, type FibonacciRetracementTemplate, type AnchoredVwapDrawing, type AnchoredVwapStyle,
+  type AnchoredVwapTemplate } from "@/lib/market-replay/chart-drawings";
 import { copy } from "@/lib/i18n";
 import { createUuid } from "@/lib/uuid";
 
-export type LineDrawingStyle = TrendLineStyle | FibonacciRetracementStyle;
-type LineTemplate = TrendLineTemplate | FibonacciRetracementTemplate;
+export type LineDrawingStyle = TrendLineStyle | FibonacciRetracementStyle | AnchoredVwapStyle;
+type LineTemplate = TrendLineTemplate | FibonacciRetracementTemplate | AnchoredVwapTemplate;
+type LineTemplateEdit = { upsert: LineTemplate } | { remove: string };
+const avwapCopy = copy.marketReplay.anchoredVwap;
+const previewPatterns = { SOLID: "solid", DASHED: "dashed", DOTTED: "dotted" } as const;
 export function cloneLineDrawingStyle(style: LineDrawingStyle): LineDrawingStyle {
   return "levels" in style ? { ...style, levels: style.levels.map(level => ({ ...level })) } : { ...style };
 }
 
 export function LineSettingsDialog({ drawing, draft: styleDraft, onDraftChange: setStyleDraft, templates,
   onTemplatesChange, onSave, onClose }: {
-  drawing: TrendLineDrawing | FibonacciRetracementDrawing;
+  drawing: TrendLineDrawing | FibonacciRetracementDrawing | AnchoredVwapDrawing;
   draft: LineDrawingStyle;
   onDraftChange: Dispatch<SetStateAction<LineDrawingStyle | null>>;
   templates: LineTemplate[];
-  onTemplatesChange: (templates: LineTemplate[]) => void;
+  onTemplatesChange: (templates: LineTemplate[], edit: LineTemplateEdit) => void;
   onSave: (style: LineDrawingStyle) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -38,6 +42,7 @@ export function LineSettingsDialog({ drawing, draft: styleDraft, onDraftChange: 
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const isFibonacci = drawing.type === DRAWING_TYPE_FIB_RETRACEMENT;
+  const isAvwap = drawing.type === "ANCHORED_VWAP";
   const valid = drawingStyleMatchesType(drawing.type, styleDraft);
   const validationError = isFibonacci && "levels" in styleDraft && hasDuplicateEnabledFibonacciLevels(styleDraft)
     ? copy.marketReplay.fibonacciDuplicateEnabledLevels : copy.marketReplay.invalidDrawing;
@@ -47,14 +52,16 @@ export function LineSettingsDialog({ drawing, draft: styleDraft, onDraftChange: 
     const existing = templates.find(template => template.name.toLocaleLowerCase("zh-CN") === name.toLocaleLowerCase("zh-CN"));
     if (!existing && templates.length >= 50) { setTemplateError(copy.marketReplay.drawingTemplateLimit); return; }
     const template = { id: existing?.id ?? createUuid(), name, style: cloneLineDrawingStyle(styleDraft) } as LineTemplate;
-    onTemplatesChange(existing ? templates.map(item => item.id === existing.id ? template : item) : [...templates, template]);
+    onTemplatesChange(existing ? templates.map(item => item.id === existing.id ? template : item) : [...templates, template], { upsert: template });
     setSelectedTemplateId(template.id); setTemplateDialogOpen(false); setTemplateName(""); setTemplateError(null);
   };
   return <>
-    <Dialog open={!templateDialogOpen} title={isFibonacci ? copy.marketReplay.fibonacciSettings : copy.marketReplay.trendLineSettings}
-      description={isFibonacci ? copy.marketReplay.fibonacciSettingsDescription : copy.marketReplay.trendLineSettingsDescription}
+    <Dialog open={!templateDialogOpen} title={isAvwap ? avwapCopy.settings : isFibonacci ? copy.marketReplay.fibonacciSettings : copy.marketReplay.trendLineSettings}
+      description={isAvwap ? avwapCopy.settingsDescription : isFibonacci ? copy.marketReplay.fibonacciSettingsDescription : copy.marketReplay.trendLineSettingsDescription}
+      contentClassName={isAvwap ? "flex flex-col overflow-hidden p-0" : undefined}
       className={isFibonacci ? "max-w-2xl" : "max-w-md"} onClose={() => { if (!saving.current) onClose(); }}>
-      <div className="space-y-5" aria-busy={busy}>
+      <div className={isAvwap ? "flex min-h-0 flex-1 flex-col" : "space-y-5"} aria-busy={busy}>
+        <div className={isAvwap ? "min-h-0 flex-1 space-y-5 overflow-y-auto p-5" : "space-y-5"}>
         <fieldset disabled={busy} className="min-w-0 space-y-5">
           <StyleTemplateField templateType={drawing.type} value={selectedTemplateId} templates={templates}
                 onChange={(value) => {
@@ -63,11 +70,16 @@ export function LineSettingsDialog({ drawing, draft: styleDraft, onDraftChange: 
                   if (!template) return;
                   setSelectedTemplateId(value);
                   setStyleDraftError(null);
-                  setStyleDraft(isFibonacci
-                    ? cloneLineDrawingStyle(template.style)
-                    : { ...template.style as TrendLineStyle });
-                }} onDelete={() => { onTemplatesChange(templates.filter(template => template.id !== selectedTemplateId)); setSelectedTemplateId(""); }} />
+                  setStyleDraft(cloneLineDrawingStyle(template.style));
+                }} onDelete={() => {
+                  onTemplatesChange(templates.filter(template => template.id !== selectedTemplateId), { remove: selectedTemplateId });
+                  setSelectedTemplateId("");
+                }} />
           {!isFibonacci && "color" in styleDraft ? <StyleColorField label={copy.marketReplay.lineColor} value={styleDraft.color}
+            preview={isAvwap ? <span aria-hidden="true" className="ml-1 block w-11 min-w-0 shrink" style={{
+              borderTopColor: styleDraft.color, borderTopStyle: previewPatterns[styleDraft.lineStyle],
+              borderTopWidth: styleDraft.width, opacity: styleDraft.opacity / 100,
+            }} /> : undefined}
             onChange={color => setStyleDraft(current => current && "color" in current ? { ...current, color } : current)} /> : null}
           {!isFibonacci && "opacity" in styleDraft ? <StyleOpacityField label={copy.marketReplay.lineOpacity} value={styleDraft.opacity}
             onChange={opacity => setStyleDraft(current => current && "opacity" in current ? { ...current, opacity } : current)} /> : null}
@@ -171,8 +183,9 @@ export function LineSettingsDialog({ drawing, draft: styleDraft, onDraftChange: 
           ) : null}
         </fieldset>
         {styleDraftError || !valid ? <p role="alert" className="text-sm text-red-600 dark:text-negative">{styleDraftError || validationError}</p> : null}
-        <p className="text-xs text-slate-500 dark:text-muted-foreground">{isFibonacci ? copy.marketReplay.nextFibonacciStyleHint : copy.marketReplay.nextTrendLineStyleHint}</p>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <p className="text-xs text-slate-500 dark:text-muted-foreground">{isAvwap ? avwapCopy.nextStyleHint : isFibonacci ? copy.marketReplay.nextFibonacciStyleHint : copy.marketReplay.nextTrendLineStyleHint}</p>
+        </div>
+        <div className={`flex flex-wrap items-center justify-between gap-3 border-t ${isAvwap ? "shrink-0 px-5 py-3" : "pt-4"}`}>
           <Button type="button" variant="outline" disabled={busy || !valid} onClick={() => {
             setTemplateName(""); setTemplateError(null); setTemplateDialogOpen(true);
           }}>{copy.marketReplay.saveDrawingTemplate}</Button>

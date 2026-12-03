@@ -100,7 +100,8 @@ export function useHistoricalDrawings({ datasetId, fetch, writeScope }: {
     if (patch.style && !drawingStyleMatchesType(previous.type, patch.style)) return false;
     if ((!patch.geometry || JSON.stringify(patch.geometry) === JSON.stringify(previous.geometry))
       && (!patch.style || JSON.stringify(patch.style) === JSON.stringify(previous.style))) return true;
-    const next = () => current.current.map(item => item.id === id ? { ...item, ...patch, updatedAt: new Date().toISOString() } as MarketDrawing : item);
+    const next = () => previous.type === "ANCHORED_VWAP" && patch.geometry ? current.current
+      : current.current.map(item => item.id === id ? { ...item, ...patch, updatedAt: new Date().toISOString() } as MarketDrawing : item);
     return mutate(next, "PATCH", `/${encodeURIComponent(id)}`, patch, payload => {
       if (!payload.drawing) throw new Error(copy.marketReplay.drawingSaveError);
       return current.current.map(item => item.id === id ? payload.drawing! : item);

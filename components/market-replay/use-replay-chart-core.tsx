@@ -8,6 +8,7 @@ import { chartDisplayConfig } from "@/lib/market-replay/chart-display";
 import { ReplayPriceSeries } from "@/lib/market-replay/price-series";
 import { defaultReplayLogicalRange, captureReplayViewport, isReplayRangeFollowing, latestReplayLogicalIndex, replayViewportSourceSequence, type ReplayViewportMode } from "@/lib/market-replay/chart-range";
 import { useReplaySession } from "./replay-session-context";
+import { AnchoredVwapPrimitive } from "@/lib/market-replay/anchored-vwap-primitive";
 import { VolumeProfilePrimitive } from "@/lib/market-replay/volume-profile-primitive";
 import { normalizeRiskPreferences, type RiskPreferences } from "@/lib/paper-trading/risk-preferences";
 
@@ -36,7 +37,7 @@ export function useReplayChartCore({
   candlestickStyle, chartDisplay: requestedChartDisplay, gridVisible = true, onToggleGrid,
   onMeasurementArmedChange, drawingTool, onDrawingToolChange, trendLineDraftStyle, fibonacciDraftStyle, rectangleDraftStyle, drawings: savedDrawings, selectedDrawingId,
   drawingNudgePreviews, drawingEditingLocked = false,
-  onSelectedDrawingIdChange, onCreateDrawing, onUpdateDrawing, onDeleteDrawing, onPlaceText, onPlaceArrow, onCreateAbcd, abcdDraftStyle = DEFAULT_ABCD_STYLE, drawingApiRef,
+  onSelectedDrawingIdChange, onCreateDrawing, onUpdateDrawing, onDeleteDrawing, onPlaceText, onPlaceArrow, onPlaceAvwap, onArmAvwap, onCreateAbcd, abcdDraftStyle = DEFAULT_ABCD_STYLE, drawingApiRef,
   onOpenDrawingStyle, viewportApiRef, viewportSnapshot = null, initialViewportSnapshot = null, currentSourceSequence, liveWindow = true, emaEnabled, emaIndicators, abrEnabled, abrLength, volumeVisible,
   displaySession, barCountSession, barCountRthSession, barCountConfig, paperSnapshot, protectiveSourceBar = null,
   tradeAnnotations, tradeAnnotationsTruncated, focusSequence = null, onFocusApplied,
@@ -74,6 +75,10 @@ export function useReplayChartCore({
   const tradeAnnotationPrimitiveRef = useRef<ReplayTradeAnnotationPrimitive | null>(null);
   const barCountPrimitiveRef = useRef<BarCountPrimitive | null>(null);
   const candleCountdownPrimitiveRef = useRef<CandleCountdownPrimitive | null>(null);
+  const anchoredVwapPrimitiveRef = useRef<AnchoredVwapPrimitive | null>(null);
+  anchoredVwapPrimitiveRef.current ??= new AnchoredVwapPrimitive();
+  const onPlaceAvwapRef = useRef(onPlaceAvwap); onPlaceAvwapRef.current = onPlaceAvwap;
+  const onArmAvwapRef = useRef(onArmAvwap); onArmAvwapRef.current = onArmAvwap;
   const volumeProfilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null);
   volumeProfilePrimitiveRef.current ??= new VolumeProfilePrimitive();
   const rectanglePrimitiveRef = useRef<RectanglePrimitive | null>(null);
@@ -571,7 +576,7 @@ export function useReplayChartCore({
     replaySession, visibilityScope, setHiddenBoundary, hiddenAfter, visibleBars, visibleWarmupBars,
     containerRef, interactionRef, orderTicketRef, orderTicketDragRef, chartRef, candleRef,
     volumeRef, priceLinesRef, lineTargetsRef, tradeAnnotationPrimitiveRef, barCountPrimitiveRef, candleCountdownPrimitiveRef,
-    volumeProfilePrimitiveRef,
+    volumeProfilePrimitiveRef, anchoredVwapPrimitiveRef, onPlaceAvwapRef, onArmAvwapRef,
     rectanglePrimitiveRef, trendLinePrimitiveRef, fibonacciPrimitiveRef, textPrimitiveRef, textEditRef, textClicks,
     arrowPrimitiveRef, arrowDragRef, onPlaceArrowRef, abcdPrimitiveRef, abcdDraftRef, abcdPreviewRef, onCreateAbcdRef,
     textPositionRef, textDragRef, onPlaceTextRef, lastDataRef, lastDataRevisionRef, lastHiddenAfterRef,

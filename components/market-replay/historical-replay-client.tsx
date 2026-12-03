@@ -12,6 +12,7 @@ import type { ChartHideAfter } from "@/lib/market-replay/chart-hide-after";
 import { ArrowSettingsDialog } from "./arrow-controls";
 import { useArrowPreferences } from "./use-arrow-preferences";
 import { useAbcdPreferences } from "./use-abcd-preferences";
+import { useAnchoredVwapPreferences } from "./use-anchored-vwap-preferences";
 import { isArrowDrawing } from "@/lib/market-replay/chart-drawings";
 import { ReplayDrawingPaneProvider, useReplayFetch, useReplaySession } from "./replay-session-context";
 import { ReplayLayoutMenu, ReplayPaneDivider, ReplayPaneFrame, useReplayPaneLayout } from "./replay-pane-layout";
@@ -41,6 +42,9 @@ import { useDrawingCommands } from "./use-drawing-commands";
 import { RectangleSettingsDialog } from "./rectangle-controls";
 import { AbcdSettingsDialog } from "./abcd-settings-dialog";
 import { LineSettingsDialog, cloneLineDrawingStyle, type LineDrawingStyle } from "./line-settings-dialog";
+import { AnchoredVwapSettings } from "./anchored-vwap-settings";
+import { AnchoredVwapShortcutButton } from "./anchored-vwap-shortcut";
+import { anchoredVwapGeometry } from "@/lib/market-replay/chart-drawings";
 import { FixedVolumeProfileSettings } from "./volume-profile-style-fields";
 import { hasVisibleReplayDialog, isReplayShortcutInputTarget, replayDrawingShortcutKey } from "@/lib/market-replay/keyboard-shortcuts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -171,6 +175,7 @@ export function HistoricalReplayClient({
   const [arrowStyleId, setArrowStyleId] = useState<string | null>(null);
   const { arrowPreferences, setArrowPreferences } = useArrowPreferences();
   const { abcdPreferences, setAbcdPreferences } = useAbcdPreferences();
+  const anchoredVwap = useAnchoredVwapPreferences();
   const [styleDrawingId, setStyleDrawingId] = useState<string | null>(null);
   const [styleDraft, setStyleDraft] = useState<LineDrawingStyle | null>(null);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
@@ -222,7 +227,7 @@ export function HistoricalReplayClient({
   useDrawingStyleShortcuts({ drawings, selectedDrawingId, drawingTool, active: activePane === 1, scope: drawingWriteScope,
     disabled: drawingCommandsDisabled || drawingCommands.pasteUnconfirmed || drawingCommands.pending,
     templates: { TREND_LINE: trendLineTemplates, FIB_RETRACEMENT: fibonacciTemplates, RECTANGLE: rectangleTemplates,
-      TEXT: textTemplates, AB_CD: abcdPreferences.templates, ARROW_UP: arrowPreferences.ARROW_UP.templates, ARROW_DOWN: arrowPreferences.ARROW_DOWN.templates },
+      TEXT: textTemplates, AB_CD: abcdPreferences.templates, ANCHORED_VWAP: anchoredVwap.preferences.templates, ARROW_UP: arrowPreferences.ARROW_UP.templates, ARROW_DOWN: arrowPreferences.ARROW_DOWN.templates },
     apply: (id, style, action) => drawingState.update(id, { style }, action),
   });
   async function selectCursor(mode: ReplayCursorMode) {
@@ -388,7 +393,7 @@ export function HistoricalReplayClient({
     defaultTrendLineStyle, setDefaultTrendLineStyle, trendLineTemplates, setTrendLineTemplates,
     defaultFibonacciStyle, setDefaultFibonacciStyle, fibonacciTemplates, setFibonacciTemplates,
     defaultRectangleStyle, setDefaultRectangleStyle, rectangleTemplates, setRectangleTemplates,
-    abcdPreferences, setAbcdPreferences, arrowPreferences, setArrowPreferences,
+    abcdPreferences, setAbcdPreferences, anchoredVwap, arrowPreferences, setArrowPreferences,
   };
 
   const armDrawing = useCallback(async (tool: DrawingTool) => {
@@ -427,7 +432,7 @@ export function HistoricalReplayClient({
     setSelectedDrawingId(id);
     if (drawing.type === DRAWING_TYPE_TEXT) { openTextDrawing(drawing, inlineText); return; }
     if (drawing.type === DRAWING_TYPE_RECTANGLE) { setRectangleStyleId(id); return; }
-    if (drawing.type === "FIXED_VOLUME_PROFILE") { setStyleDraft(null); setStyleDrawingId(id); return; }
+    if (drawing.type === "FIXED_VOLUME_PROFILE" || drawing.type === "ANCHORED_VWAP") { setStyleDraft(null); setStyleDrawingId(id); return; }
     if (isArrowDrawing(drawing)) { setArrowStyleId(id); return; }
     setStyleDrawingId(id); setStyleDraft(cloneLineDrawingStyle(drawing.style));
   }, [drawings, drawingBusy, openTextDrawing, finishText, requestTextSettings]);
@@ -859,6 +864,11 @@ export function HistoricalReplayClient({
             const drawing = await drawingState.create({ datasetId: dataset.id, type: "AB_CD", geometry, style });
             if (drawing) setSelectedDrawingId(drawing.id);
           }}
+          onArmAvwap={() => { void armDrawing("ANCHORED_VWAP"); }}
+          onPlaceAvwap={async bar => {
+            const drawing = await drawingState.create({ datasetId: dataset.id, type: "ANCHORED_VWAP", geometry: anchoredVwapGeometry(bar), style: anchoredVwap.preferences.defaultStyle });
+            if (drawing) setSelectedDrawingId(drawing.id);
+          }}
           onPlaceArrow={async (type, anchor) => {
             const drawing = await drawingState.create({ datasetId: dataset.id, type, geometry: { anchor }, style: { ...arrowPreferences[type].defaultStyle } });
             if (drawing) setSelectedDrawingId(drawing.id);
@@ -917,6 +927,7 @@ export function HistoricalReplayClient({
         {drawingObjectsOpen ? <aside className="absolute right-3 top-3 z-50 flex max-h-[calc(100%-1.5rem)] w-72 flex-col overflow-hidden rounded-lg border border-slate-200 dark:border-border bg-white/95 dark:bg-card/95 shadow-xl backdrop-blur">
           <header className="flex items-center gap-2 border-b px-3 py-2.5">
             <ListTree className="h-4 w-4 text-slate-500 dark:text-muted-foreground" /><h3 className="text-sm font-semibold text-slate-950 dark:text-foreground">{copy.marketReplay.drawingObjects}</h3>
+            <AnchoredVwapShortcutButton />
             <Button type="button" variant="ghost" size="sm" disabled={!drawingsLoaded || drawingBusy || drawingCommands.nudging || !drawings.length}
               data-text-delete="all" aria-label={copy.marketReplay.clearDrawings} className="ml-auto text-red-600 dark:text-negative hover:bg-red-50 dark:hover:bg-negative-background hover:text-red-700 dark:hover:text-negative"
               onClick={async () => { await discardText(); if (await drawingState.clear()) { setSelectedDrawingId(null); setRectangleStyleId(null); setStyleDrawingId(null); setStyleDraft(null); } }}>{copy.marketReplay.clearDrawingsShort}</Button>
@@ -997,6 +1008,8 @@ export function HistoricalReplayClient({
     })()}
     {(() => {
       const drawing = drawings.find(item => item.id === styleDrawingId);
+      if (drawing?.type === "ANCHORED_VWAP") return <AnchoredVwapSettings key={drawing.id} drawing={drawing} anchoredVwap={anchoredVwap}
+        onSave={style => drawingState.update(drawing.id, { style })} onClose={() => setStyleDrawingId(null)} />;
       if (drawing?.type === "FIXED_VOLUME_PROFILE") return <FixedVolumeProfileSettings key={drawing.id} style={drawing.style}
         onClose={() => setStyleDrawingId(null)} onSave={(style) => drawingState.update(drawing.id, { style })} />;
       if (drawing?.type === "AB_CD" && styleDraft && "levels" in styleDraft) return <AbcdSettingsDialog key={drawing.id}
@@ -1018,7 +1031,7 @@ export function HistoricalReplayClient({
         onSave={async style => {
           if (!await drawingState.update(drawing.id, { style })) return false;
           if (drawing.type === DRAWING_TYPE_FIB_RETRACEMENT) setDefaultFibonacciStyle(cloneLineDrawingStyle(style) as FibonacciRetracementStyle);
-          else if ("color" in style) setDefaultTrendLineStyle({ ...style });
+          else if ("showStartPrice" in style) setDefaultTrendLineStyle({ ...style });
           return true;
         }} /> : null;
     })()}

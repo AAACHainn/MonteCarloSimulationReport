@@ -27,8 +27,8 @@ function StyleFieldRow({ label, htmlFor, labelId, children }: {
   </div>;
 }
 
-export function StyleColorField({ label, value, onChange }: {
-  label: string; value: string; onChange: (color: string) => void;
+export function StyleColorField({ label, value, onChange, preview }: {
+  label: string; value: string; onChange: (color: string) => void; preview?: ReactNode;
 }) {
   const id = useId();
   return <StyleFieldRow label={label} htmlFor={id}>
@@ -36,6 +36,7 @@ export function StyleColorField({ label, value, onChange }: {
       <Input id={id} type="color" value={value} onChange={event => onChange(event.target.value.toUpperCase())}
         className="w-14 shrink-0 cursor-pointer p-1" />
       <span className="font-mono text-xs text-slate-500 dark:text-muted-foreground">{value.toUpperCase()}</span>
+      {preview}
     </div>
   </StyleFieldRow>;
 }

@@ -2,6 +2,8 @@
 import { isArrowDrawing, isArrowDrawingType, type AbcdGeometry, type ArrowGeometry } from "@/lib/market-replay/chart-drawings";
 import { advanceAbcdDraft, moveAbcdGeometry, previewAbcdDraft, type AbcdCoordinates, type AbcdHitPart } from "@/lib/market-replay/abcd-interaction";
 
+import { useAnchoredVwapShortcut } from "./anchored-vwap-shortcut";
+import { drawingTemplateShortcut, sameDrawingTemplateShortcut } from "@/lib/market-replay/drawing-template-shortcuts";
 import { useEffect, useRef } from "react";
 import { anchorForLogicalIndex, DRAWING_TYPE_FIB_RETRACEMENT, DRAWING_TYPE_TREND_LINE, DRAWING_TYPE_RECTANGLE, DRAWING_TYPE_TEXT, type TextGeometry, isValidRectangleGeometry, snapScreenPointTo45, type DrawingAnchor, type MarketDrawing, type TrendLineGeometry } from "@/lib/market-replay/chart-drawings";
 import { resizeRectangleGeometry, type RectangleHandle } from "@/lib/market-replay/rectangle-primitive";
@@ -10,7 +12,7 @@ import { snapPriceToTick } from "@/lib/market-replay/price-ticks";
 import { hasVisibleReplayDialog, isReplayDrawingDeleteShortcut, isReplayShortcutInputTarget } from "@/lib/market-replay/keyboard-shortcuts";
 import { DrawingDraft, DrawingSegmentCoordinate } from "./replay-chart-shared";
 import type { useReplayChartCore } from "./use-replay-chart-core";
-import { DRAWING_TYPE_VOLUME_PROFILE, fixedVolumeProfileGeometry, resizeFixedVolumeProfileGeometry } from "@/lib/market-replay/chart-drawings";
+import { DRAWING_TYPE_AVWAP, anchoredVwapGeometry, DRAWING_TYPE_VOLUME_PROFILE, fixedVolumeProfileGeometry, resizeFixedVolumeProfileGeometry } from "@/lib/market-replay/chart-drawings";
 import type { AggregatedMarketBarData } from "@/lib/market-replay/types";
 
 export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayChartCore>) {
@@ -22,8 +24,10 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     shortcutsActiveRef, drawingToolRef, drawingsRef, drawingGroupsRef, selectedDrawingIdRef, onDrawingToolChangeRef, onSelectedDrawingIdChangeRef, drawingEditingLockedRef,
     onCreateDrawingRef, onUpdateDrawingRef, onDeleteDrawingRef, onOpenDrawingStyleRef, displayIntervalSecondsRef, sourceIntervalSecondsRef,
     setContextMenu, drawingDraftRef, drawingDraftCoordinateRef, drawingPreviewRef, syncDrawingPrimitive,
-    setChartCursor, priceTickSize, volumeProfilePrimitiveRef, drawingTool, replaySession, hiddenAfter,
+    setChartCursor, priceTickSize, volumeProfilePrimitiveRef, anchoredVwapPrimitiveRef, onPlaceAvwapRef, onArmAvwapRef, drawingTool, replaySession, hiddenAfter,
   } = core;
+  const shortcut = useAnchoredVwapShortcut().effective;
+  const shortcutRef = useRef(shortcut); shortcutRef.current = shortcut;
   const keyboardSequence = useRef<number | null>(null);
   const profileDraft = useRef<TrendLineGeometry | null>(null);
   const projectionId = replaySession?.activeProjectionId;
@@ -31,7 +35,9 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     profileDraft.current = null;
     keyboardSequence.current = null;
     volumeProfilePrimitiveRef.current?.setCursor(null);
-    if (drawingTool === DRAWING_TYPE_VOLUME_PROFILE) {
+    anchoredVwapPrimitiveRef?.current?.setCursor(null);
+    anchoredVwapPrimitiveRef?.current?.setHovered(null);
+    if (drawingTool === DRAWING_TYPE_VOLUME_PROFILE || drawingTool === DRAWING_TYPE_AVWAP) {
       if (drawingDraftRef.current) {
         drawingDraftRef.current = null;
         drawingDraftCoordinateRef.current = null;
@@ -39,20 +45,25 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       }
       interactionRef.current?.focus({ preventScroll: true });
     }
-  }, [drawingDraftCoordinateRef, drawingDraftRef, drawingTool, interactionRef, projectionId, syncDrawingPrimitive, visibilityScope, volumeProfilePrimitiveRef]);
+  }, [drawingDraftCoordinateRef, drawingDraftRef, drawingTool, interactionRef, projectionId, syncDrawingPrimitive, visibilityScope, volumeProfilePrimitiveRef, anchoredVwapPrimitiveRef]);
   const hiddenThrough = hiddenAfter?.bar.lastSequence;
   useEffect(() => {
+    if (hiddenThrough !== undefined && (keyboardSequence.current ?? -1) > hiddenThrough) {
+      keyboardSequence.current = null;
+      anchoredVwapPrimitiveRef?.current?.setCursor(null);
+    }
     if (hiddenThrough === undefined || (profileDraft.current?.end.sourceSequence ?? -1) <= hiddenThrough) return;
     profileDraft.current = null;
     keyboardSequence.current = null;
     volumeProfilePrimitiveRef.current?.setCursor(null);
-  }, [hiddenThrough, volumeProfilePrimitiveRef]);
+  }, [hiddenThrough, volumeProfilePrimitiveRef, anchoredVwapPrimitiveRef]);
   useEffect(() => {
     const container = containerRef.current;
     const interaction = interactionRef.current;
     const chart = chartRef.current;
     const series = candleRef.current;
     if (!container || !interaction || !chart || !series) return;
+    const avwapPrimitive = anchoredVwapPrimitiveRef?.current;
 
     type PositionedAnchor = { anchor: DrawingAnchor; coordinate: { x: number; y: number } };
     let dragging: {
@@ -66,7 +77,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     } | null = null;
     let textDragging: { id: string; clientX: number; clientY: number; timeStamp: number; geometry: TextGeometry; x: number; y: number; moved: boolean } | null = null;
     let capturedPointer: number | null = null;
-    let arrowDragging: { id: string; clientX: number; clientY: number; geometry: ArrowGeometry; x: number; y: number; moved: boolean } | null = null;
+    let arrowDragging: { id: string; clientX: number; clientY: number; geometry: ArrowGeometry; x: number; y: number; moved: boolean; avwap?: boolean } | null = null;
     let abcdDragging: { id: string; clientX: number; clientY: number; geometry: AbcdGeometry; coordinates: AbcdCoordinates; part: AbcdHitPart } | null = null;
     let abcdReleaseFrame: number | null = null;
     let hoveredText: string | null = null;
@@ -124,10 +135,19 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     };
     const showProfileCursor = (bar: AggregatedMarketBarData) => {
       keyboardSequence.current = bar.firstSequence;
-      volumeProfilePrimitiveRef.current?.setCursor({ sequence: bar.firstSequence, start: profileDraft.current?.start.sourceSequence ?? null });
+      if (drawingToolRef.current === DRAWING_TYPE_AVWAP) anchoredVwapPrimitiveRef?.current?.setCursor(bar);
+      else volumeProfilePrimitiveRef.current?.setCursor({ sequence: bar.firstSequence, start: profileDraft.current?.start.sourceSequence ?? null });
     };
     const pickProfileBar = (bar: AggregatedMarketBarData) => {
       interaction.focus({ preventScroll: true });
+      if (drawingToolRef.current === DRAWING_TYPE_AVWAP) {
+        onPlaceAvwapRef?.current?.(bar);
+        anchoredVwapPrimitiveRef?.current?.setCursor(null);
+        drawingToolRef.current = null;
+        onDrawingToolChangeRef.current(null);
+        setChartCursor("");
+        return;
+      }
       const next = fixedVolumeProfileGeometry(bar, bar);
       const first = profileDraft.current;
       if (!first) {
@@ -168,7 +188,8 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       const arrow = arrowPrimitiveRef.current?.hitTestAt(point) ?? null;
       const abcd = abcdPrimitiveRef.current?.hitTestAt(point) ?? null;
       const profile = volumeProfilePrimitiveRef.current?.hitTestAt(point) ?? null;
-      return [trend, fibonacci, rectangle, text, arrow, abcd, profile].filter(item => item !== null)
+      const avwap = anchoredVwapPrimitiveRef?.current?.hitTestAt(point) ?? null;
+      return [trend, fibonacci, rectangle, text, arrow, abcd, profile, avwap].filter(item => item !== null)
         .sort((a, b) => b.priority - a.priority || Number(b.part === "text") - Number(a.part === "text") || a.distance - b.distance)[0] ?? null;
     };
     const drawingCoordinates = (drawing: MarketDrawing) => (
@@ -184,10 +205,11 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       if (event.pointerType !== "mouse" || event.button !== 0 || !interaction.contains(event.target as Node)) return;
       const target = event.target as HTMLElement;
       if (target.closest("button,input,textarea,[data-text-editor],[data-context-menu],[data-order-ticket],[data-line-action]")) return;
+      anchoredVwapPrimitiveRef?.current?.setHovered(null);
 
       if (drawingToolRef.current) {
         const activeTool = drawingToolRef.current;
-        if (activeTool === DRAWING_TYPE_VOLUME_PROFILE) {
+        if (activeTool === DRAWING_TYPE_VOLUME_PROFILE || activeTool === DRAWING_TYPE_AVWAP) {
           const rect = container.getBoundingClientRect();
           const bar = profileBarAt(event.clientX - rect.left, event.clientY - rect.top);
           if (bar) { stopEvent(event); pickProfileBar(bar); }
@@ -260,7 +282,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       }
       const id = hit.drawingId;
       const drawing = drawingsRef.current.find((item) => item.id === id);
-      if ((drawing?.type === DRAWING_TYPE_RECTANGLE || drawing?.type === DRAWING_TYPE_VOLUME_PROFILE)
+      if ((drawing?.type === DRAWING_TYPE_RECTANGLE || drawing?.type === DRAWING_TYPE_VOLUME_PROFILE || drawing?.type === DRAWING_TYPE_AVWAP)
         && [...lineTargetsRef.current.values()].some(target => {
           const y = series.priceToCoordinate(target.price);
           return y !== null && Math.abs(Number(y) - (event.clientY - rect.top)) <= 8;
@@ -278,8 +300,10 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         capturedPointer = event.pointerId; interaction.setPointerCapture(event.pointerId);
         chart.applyOptions({ handleScroll: false }); setChartCursor(hit.part === "line" ? "move" : "crosshair"); return;
       }
-      if (drawing && isArrowDrawing(drawing)) {
-        const coordinate = arrowPrimitiveRef.current?.getDrawingCoordinates(id);
+      if (drawing && (isArrowDrawing(drawing) || drawing.type === DRAWING_TYPE_AVWAP)) {
+        const avwap = drawing.type === DRAWING_TYPE_AVWAP;
+        if (avwap && hit.part === "line") { selectDrawing(id); return; }
+        const coordinate = avwap ? anchoredVwapPrimitiveRef?.current?.anchorPoint(id) : arrowPrimitiveRef.current?.getDrawingCoordinates(id);
         if (!coordinate || id.startsWith("temporary-")) return;
         // Existing order controls retain priority over annotations at the same price.
         if ([...lineTargetsRef.current.values()].some(target => {
@@ -287,7 +311,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         })) return;
         stopEvent(event); selectDrawing(id);
         arrowDragging = { id, clientX: event.clientX, clientY: event.clientY, geometry: drawing.geometry,
-          x: coordinate.x, y: coordinate.y, moved: false };
+          x: coordinate.x, y: coordinate.y, moved: false, avwap };
         capturedPointer = event.pointerId; interaction.setPointerCapture(event.pointerId);
         chart.applyOptions({ handleScroll: false }); setChartCursor("move"); return;
       }
@@ -342,6 +366,16 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         const dx = event.clientX - arrowDragging.clientX, dy = event.clientY - arrowDragging.clientY;
         if (!arrowDragging.moved && Math.hypot(dx, dy) < 3) return;
         arrowDragging.moved = true;
+        if (arrowDragging.avwap) {
+          const bar = profileBarAt(arrowDragging.x + dx, arrowDragging.y);
+          if (bar) {
+            const unchanged = bar === profileBarAt(arrowDragging.x, arrowDragging.y)
+              || bar.firstSequence === arrowDragging.geometry.anchor.sourceSequence;
+            arrowDragRef.current = { id: arrowDragging.id, geometry: unchanged ? arrowDragging.geometry : anchoredVwapGeometry(bar) };
+            anchoredVwapPrimitiveRef?.current?.setPreview(unchanged ? null : { id: arrowDragging.id, bar });
+          }
+          return;
+        }
         const positioned = pointAtCoordinate(arrowDragging.x + dx, arrowDragging.y + dy, false);
         if (positioned) {
           const original = arrowDragging.geometry.anchor;
@@ -370,7 +404,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         return;
       }
       const draft = drawingDraftRef.current;
-      if (drawingToolRef.current === DRAWING_TYPE_VOLUME_PROFILE) {
+      if (drawingToolRef.current === DRAWING_TYPE_VOLUME_PROFILE || drawingToolRef.current === DRAWING_TYPE_AVWAP) {
         const rect = container.getBoundingClientRect();
         const bar = profileBarAt(event.clientX - rect.left, event.clientY - rect.top);
         if (bar) showProfileCursor(bar);
@@ -397,16 +431,23 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         return;
       }
       if (!dragging) {
+        const avwap = anchoredVwapPrimitiveRef?.current;
         const target = event.target as HTMLElement;
         if (drawingToolRef.current || measurementArmedRef.current || event.shiftKey || textEditRef.current?.inline || !interaction.contains(target)
-          || target.closest("button,input,textarea,[data-text-editor],[data-context-menu],[data-order-ticket],[data-line-action]")) { hoverText(null); return; }
+          || target.closest("button,input,textarea,[data-text-editor],[data-context-menu],[data-order-ticket],[data-line-action]")) {
+          hoverText(null); avwap?.setHovered(null); return;
+        }
         const rect = container.getBoundingClientRect(), point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
         const textHit = textPrimitiveRef.current?.hitTestAt(point);
-        const hit = textHit ? hitDrawingAt(point) : null;
-        const nearOrder = textHit && [...lineTargetsRef.current.values()].some(target => {
+        const withinPricePane = event.pointerType === "mouse" && point.x >= 0 && point.x < chart.timeScale().width()
+          && point.y >= 0 && point.y < (chart.panes()[0]?.getHeight() ?? 0);
+        const hit = textHit || (withinPricePane && avwap?.hasVisibleStart()) ? hitDrawingAt(point) : null;
+        const nearOrder = hit && [...lineTargetsRef.current.values()].some(target => {
           const y = series.priceToCoordinate(target.price); return y !== null && Math.abs(Number(y) - point.y) <= 8;
         });
-        hoverText(hit?.drawingId === textHit?.drawingId && !nearOrder ? textHit?.drawingId ?? null : null); return;
+        hoverText(hit?.drawingId === textHit?.drawingId && !nearOrder ? textHit?.drawingId ?? null : null);
+        avwap?.setHovered(withinPricePane && hit && !nearOrder && avwap.hasVisibleStart(hit.drawingId) ? hit.drawingId : null);
+        return;
       }
       stopEvent(event);
       let geometry: TrendLineGeometry | null = null;
@@ -463,14 +504,15 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     };
     const move = (event: PointerEvent) => {
       const draggingObject = dragging || textDragging || arrowDragging || abcdDragging;
+      const avwap = anchoredVwapPrimitiveRef?.current;
       if (!draggingObject && !interaction.contains(event.target as Node)) {
-        if (drawingGroupsRef.current.text.length) hoverText(null);
+        clearPointerFrame(); hoverText(null); avwap?.setHovered(null);
         return;
       }
       const active = draggingObject || drawingToolRef.current && (drawingDraftRef.current || abcdDraftRef.current
-        || drawingToolRef.current === DRAWING_TYPE_VOLUME_PROFILE);
-      if (!active && !drawingGroupsRef.current.text.length) return;
-      if (!active && textEditRef.current?.inline) { hoverText(null); return; }
+        || drawingToolRef.current === DRAWING_TYPE_VOLUME_PROFILE || drawingToolRef.current === DRAWING_TYPE_AVWAP);
+      if (!active && !drawingGroupsRef.current.text.length && !avwap?.hasVisibleStart()) { avwap?.setHovered(null); return; }
+      if (!active && textEditRef.current?.inline) { hoverText(null); avwap?.setHovered(null); return; }
       if (active) stopEvent(event);
       pendingPointer = event;
       if (pointerFrame !== null) return;
@@ -497,6 +539,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         const preview = arrowDragRef.current;
         if (preview && JSON.stringify(preview.geometry) !== JSON.stringify(arrowDragging.geometry)) onUpdateDrawingRef.current(preview.id, preview.geometry);
         arrowDragging = null;
+        anchoredVwapPrimitiveRef?.current?.setPreview(null);
         requestAnimationFrame(() => { arrowDragRef.current = null; syncDrawingPrimitive(); });
         if (interaction.hasPointerCapture(event.pointerId)) interaction.releasePointerCapture(event.pointerId);
         capturedPointer = null; chart.applyOptions({ handleScroll: true }); setChartCursor(""); return;
@@ -540,6 +583,8 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       textDragging = null; textDragRef.current = null;
       arrowDragging = null; arrowDragRef.current = null;
       abcdDragging = null; abcdPreviewRef.current = null;
+      anchoredVwapPrimitiveRef?.current?.setPreview(null);
+      anchoredVwapPrimitiveRef?.current?.setHovered(null);
       if (abcdReleaseFrame !== null) { cancelAnimationFrame(abcdReleaseFrame); abcdReleaseFrame = null; }
       commitPreview(null);
       if (capturedPointer !== null && interaction.hasPointerCapture(capturedPointer)) interaction.releasePointerCapture(capturedPointer);
@@ -547,7 +592,11 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       chart.applyOptions({ handleScroll: true });
       setChartCursor(drawingToolRef.current ? "crosshair" : "");
     };
-    const leave = () => { if (!dragging && !textDragging && !arrowDragging && !abcdDragging) hoverText(null); };
+    const leave = () => {
+      if (dragging || textDragging || arrowDragging || abcdDragging) return;
+      clearPointerFrame(); hoverText(null); anchoredVwapPrimitiveRef?.current?.setHovered(null);
+      if (drawingToolRef.current === DRAWING_TYPE_AVWAP) avwapPrimitive?.setCursor(null);
+    };
     const doubleClick = (event: MouseEvent) => {
       if (drawingEditingLockedRef.current) return;
       textClicks.current!.clear();
@@ -563,6 +612,16 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     };
     const key = (event: KeyboardEvent) => {
       if (shortcutsActiveRef?.current === false || event.defaultPrevented || event.isComposing || hasVisibleReplayDialog() || isReplayShortcutInputTarget(event.target)) return;
+      if (onArmAvwapRef?.current && document.activeElement === interaction && !drawingEditingLockedRef.current
+        && !dragging && !textDragging && !arrowDragging && !abcdDragging && !measurementArmedRef.current
+        && !textEditRef.current && event.keyCode !== 229 && !event.getModifierState?.("AltGraph")) {
+        const pressed = drawingTemplateShortcut(event), binding = shortcutRef.current;
+        if (pressed && binding && sameDrawingTemplateShortcut(pressed, binding)) {
+          stopEvent(event);
+          if (!event.repeat) onArmAvwapRef.current();
+          return;
+        }
+      }
       if (event.key === "Escape" && (dragging || textDragging || arrowDragging || abcdDragging)) {
         stopEvent(event);
         cancelDrag();
@@ -576,12 +635,13 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         profileDraft.current = null;
         keyboardSequence.current = null;
         volumeProfilePrimitiveRef.current?.setCursor(null);
+        anchoredVwapPrimitiveRef?.current?.setCursor(null);
         drawingToolRef.current = null;
         onDrawingToolChangeRef.current(null);
         setChartCursor("");
         return;
       }
-      if (!drawingEditingLockedRef.current && drawingToolRef.current === DRAWING_TYPE_VOLUME_PROFILE
+      if (!drawingEditingLockedRef.current && (drawingToolRef.current === DRAWING_TYPE_VOLUME_PROFILE || drawingToolRef.current === DRAWING_TYPE_AVWAP)
         && document.activeElement === interaction
         && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
         && ["ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) {
@@ -620,6 +680,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       // Cleanup uses the latest bridge and chart after drawing or scope changes.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       textClicks.current!.clear(); hoverText(null);
+      avwapPrimitive?.setHovered(null);
       clearPointerFrame();
       textDragRef.current = null;
       arrowDragRef.current = null;
@@ -637,6 +698,6 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       interaction.removeEventListener("dblclick", doubleClick, true);
       window.removeEventListener("keydown", key, true);
     };
-  }, [abcdPrimitiveRef, abcdDraftRef, abcdPreviewRef, onCreateAbcdRef, arrowPrimitiveRef, arrowDragRef, onPlaceArrowRef, priceTickSize, setChartCursor, syncDrawingPrimitive, visibilityScope, barsRef, candleRef, chartRef, containerRef, displayIntervalSecondsRef, drawingDraftCoordinateRef, drawingDraftRef, drawingEditingLockedRef, shortcutsActiveRef, drawingGroupsRef, drawingPreviewRef, drawingSessionRef, drawingTimelineRef, drawingToolRef, drawingsRef, fibonacciPrimitiveRef, interactionRef, lineTargetsRef, measurementArmedRef, onCreateDrawingRef, onDeleteDrawingRef, onDrawingToolChangeRef, onOpenDrawingStyleRef, onPlaceTextRef, onSelectedDrawingIdChangeRef, onUpdateDrawingRef, rectanglePrimitiveRef, selectedDrawingIdRef, setContextMenu, sourceIntervalSecondsRef, textClicks, textDragRef, textEditRef, textPrimitiveRef, trendLinePrimitiveRef, volumeProfilePrimitiveRef]);
+  }, [abcdPrimitiveRef, abcdDraftRef, abcdPreviewRef, onCreateAbcdRef, arrowPrimitiveRef, arrowDragRef, onPlaceArrowRef, priceTickSize, setChartCursor, syncDrawingPrimitive, visibilityScope, barsRef, candleRef, chartRef, containerRef, displayIntervalSecondsRef, drawingDraftCoordinateRef, drawingDraftRef, drawingEditingLockedRef, shortcutsActiveRef, drawingGroupsRef, drawingPreviewRef, drawingSessionRef, drawingTimelineRef, drawingToolRef, drawingsRef, fibonacciPrimitiveRef, interactionRef, lineTargetsRef, measurementArmedRef, onCreateDrawingRef, onDeleteDrawingRef, onDrawingToolChangeRef, onOpenDrawingStyleRef, onPlaceTextRef, onSelectedDrawingIdChangeRef, onUpdateDrawingRef, rectanglePrimitiveRef, selectedDrawingIdRef, setContextMenu, sourceIntervalSecondsRef, textClicks, textDragRef, textEditRef, textPrimitiveRef, trendLinePrimitiveRef, volumeProfilePrimitiveRef, anchoredVwapPrimitiveRef, onPlaceAvwapRef, onArmAvwapRef]);
 
 }

@@ -2,6 +2,7 @@
 import { useWebFullscreen } from "./use-web-fullscreen";
 import { useArrowPreferences } from "./use-arrow-preferences";
 import { useAbcdPreferences } from "./use-abcd-preferences";
+import { useAnchoredVwapPreferences } from "./use-anchored-vwap-preferences";
 
 import { type AnnotationCoverage } from "@/lib/market-replay/advance-display";
 import { dateTimeLocalValue } from "@/lib/market-replay/start-time";
@@ -32,7 +33,8 @@ import { type ReplaySuspension } from "@/lib/market-replay/playback-lifecycle";
 import { useReplayWindowCaches } from "@/lib/market-replay/use-replay-window-cache";
 import { useReplayAccountRuntime } from "@/lib/market-replay/use-replay-account-runtime";
 import { createReplayStepQueue } from "@/lib/market-replay/step-queue";
-import { type DrawingTool, type FibonacciRetracementStyle, type MarketDrawing, type TrendLineStyle } from "@/lib/market-replay/chart-drawings";
+import { type DrawingTool, type MarketDrawing } from "@/lib/market-replay/chart-drawings";
+import type { LineDrawingStyle } from "./line-settings-dialog";
 import { useReplayPreferences } from "@/components/market-replay/use-replay-preferences";
 import { type ReplaySaveStatus } from "@/lib/market-replay/playback-status";
 import { WindowPayload, JournalFocus } from "./replay-client-shared";
@@ -159,8 +161,9 @@ export function useReplayCore({ dataset: initialDataset, initialJournalFocus = n
   const [arrowStyleId, setArrowStyleId] = useState<string | null>(null);
   const { arrowPreferences, setArrowPreferences } = useArrowPreferences();
   const { abcdPreferences, setAbcdPreferences } = useAbcdPreferences();
+  const anchoredVwap = useAnchoredVwapPreferences();
   const [styleDrawingId, setStyleDrawingId] = useState<string | null>(null);
-  const [styleDraft, setStyleDraft] = useState<TrendLineStyle | FibonacciRetracementStyle | null>(null);
+  const [styleDraft, setStyleDraft] = useState<LineDrawingStyle | null>(null);
   const [pendingDrawingIds, setPendingDrawingIds] = useState<Set<string>>(() => new Set());
   useWebFullscreen(webFullscreen, () => setWebFullscreen(false), Boolean(draftActive || drawingTool || measurementArmed || selectedDrawingId));
 
@@ -321,7 +324,7 @@ export function useReplayCore({ dataset: initialDataset, initialJournalFocus = n
     checkResolverRef, gateSeenRef, measurementArmed, setMeasurementArmed, drawingToolOpen, setDrawingToolOpen,
     drawingTool, setDrawingTool, drawings, setDrawings, clearingDrawings, setClearingDrawings,
     clearingDrawingsRef, drawingError, setDrawingError, selectedDrawingId, setSelectedDrawingId, drawingObjectsOpen,
-    setDrawingObjectsOpen, rectangleStyleId, setRectangleStyleId, arrowStyleId, setArrowStyleId, arrowPreferences, setArrowPreferences, abcdPreferences, setAbcdPreferences, styleDrawingId, setStyleDrawingId, styleDraft,
+    setDrawingObjectsOpen, rectangleStyleId, setRectangleStyleId, arrowStyleId, setArrowStyleId, arrowPreferences, setArrowPreferences, abcdPreferences, setAbcdPreferences, anchoredVwap, styleDrawingId, setStyleDrawingId, styleDraft,
     setStyleDraft, pendingDrawingIds, setPendingDrawingIds, chartStyle, setChartStyle, candlestickStyle, setCandlestickStyle, emaEnabled,
     setEmaEnabled, emaIndicators, setEmaIndicators, emaSettingsLoaded, abrEnabled, setAbrEnabled,
     abrLength, setAbrLength, abrSettingsLoaded, gridVisible, setGridVisible, volumeVisible, volumeProfile,

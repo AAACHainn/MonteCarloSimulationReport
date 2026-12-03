@@ -30,7 +30,7 @@ const tooLarge = () => new ReplaySessionError("VOLUME_PROFILE_LIMIT", 422, copy.
 const invalid = () => new ReplaySessionError("INVALID_VOLUME_PROFILE", 400, copy.marketReplay.volumeProfile.invalid);
 const version = (dataset: MarketDataset) => [dataset.dataVersion, dataset.historyVersion, dataset.priceTickSize, datasetSourceInterval(dataset)];
 
-async function serverRevealBound(dataset: MarketDataset, scope: NonNullable<ReturnType<typeof getReplayScope>>) {
+export async function serverRevealBound(dataset: MarketDataset, scope: NonNullable<ReturnType<typeof getReplayScope>>) {
   const [session, projection, round, progress] = await Promise.all([
     loadReplayScope(scope.id, dataset.id),
     prisma.replayProjection.findUnique({ where: { id: scope.projectionId },

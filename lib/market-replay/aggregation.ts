@@ -77,6 +77,10 @@ function tradingSessionBounds(tradingDate: CalendarDate, session: TradingSession
   return bounds.end > bounds.start ? bounds : null;
 }
 
+export function aggregationSessionBoundsAt(timestampMs: number, session: TradingSessionConfig) {
+  return tradingSessionBounds(tradingDateAt(timestampMs, session), session);
+}
+
 export function getAggregationBucket(
   timestampMs: number,
   sourceSeconds: number,
@@ -93,7 +97,7 @@ export function getAggregationBucket(
   }
 
   if (session.openMinute === null || session.closeMinute === null) return null;
-  const bounds = tradingSessionBounds(tradingDateAt(timestampMs, session), session);
+  const bounds = aggregationSessionBoundsAt(timestampMs, session);
   if (!bounds) return null;
   const sessionStart = bounds.start;
   const sessionEnd = bounds.end;

@@ -383,6 +383,16 @@ export const zhMarketReplay = {
       drawingSaving: "正在同步绘图…",
       drawingSyncErrorTitle: "绘图同步失败",
       drawingRetry: "重新读取绘图",
+      anchoredVwap: {
+        name: "锚定 VWAP", objectName: (index: number) => `锚定 VWAP ${index}`,
+        picking: "点击一根 K 线，或用方向键选柱后按 Enter", settings: "锚定 VWAP 设置", remove: "删除锚定 VWAP",
+        shortcut: "锚定 VWAP 快捷键", record: "按下快捷键", disabled: "关闭快捷键", reset: "恢复默认键位", occupied: "键位已占用，请选择其他组合",
+        localOnly: "更改仅在本页有效", settingsDescription: "设置曲线外观。",
+        nextStyleHint: "确认后，线条样式将作为下一条锚定 VWAP 的默认样式。",
+        loading: "正在计算锚定 VWAP", failed: "锚定 VWAP 读取失败", retry: "重试", empty: "锚点以来没有有效成交量",
+        invalid: "无效的锚定 VWAP 请求", busy: "锚定 VWAP 正在计算，请稍后重试",
+        missing: (count: number) => `已跳过 ${count} 根成交量缺失的源 K 线`,
+      },
       volumeProfile: {
         session: "时段成交量分布",
         fixed: "固定范围成交量分布",

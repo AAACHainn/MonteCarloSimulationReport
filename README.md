@@ -233,6 +233,7 @@ Docker 部署须使用目标镜像及实际数据卷、环境配置执行离线�
 
 - **隐藏未来数据**：选定的起点 K 线在执行“下一根”后揭示；支持单步、连续播放、暂停与 `1×–100×` 倍速，页面进入后台时自动暂停。
 - **多周期图表**：支持 1 秒至 24 小时的固定显示周期；显示周期须不小于源周期且为其整数倍。切换周期不会改变回放位置或撮合结果。
+- **锚定 VWAP**：在绘图工具栏或图表聚焦时按 `Shift+V` 选一根 K 线，从该位置按源柱 HLC3 和成交量累计，跟随回放的揭示进度及 RTH／ETH。见[锚定 VWAP](docs/charting/anchored-vwap.md)。
 - **成交量分布**：美盘、亚盘、欧盘可分别配置交易时段及样式，也可用两根 K 线框定范围。分布按已揭示的最细源 OHLCV 估算，并随图表 RTH／ETH 过滤。见[成交量分布](docs/charting/volume-profile.md)。
 - **图表工具**：最多 5 条可配置 EMA、ABR、Bar Count、成交量、K 线倒计时、区间测量、趋势线、斐波那契回撤、AB=CD 等幅测量、矩形、文字和上下箭头；CME 股指期货支持 ETH / RTH 切换，[Bar Count](docs/charting/bar-count.md) 支持 ETH 交易日连续编号、自定义美盘开收盘编号颜色，以及 BTC 等 24/7 行情按 UTC 日期编号。
 - **绘图保存**：普通回放与历史页共用会话绘图，刷新和归档后保留；样式模板保存在当前浏览器和站点。模板列表支持自定义快捷键，选中对象后可快速应用样式，绑定独立保存并检查已知冲突。选中趋势线后，可用 `Alt+-` 减小线宽、`Alt+=`（或 `Alt+Shift+=`）增加线宽。操作详见[绘图快捷键](docs/charting/drawing-template-shortcuts.md)、[矩形](docs/charting/rectangle-drawing.md)、[文字](docs/charting/text-drawing.md)、[AB=CD](docs/charting/abcd-drawing.md)、[箭头](docs/charting/arrow-drawing.md)和[会话绘图持久化](docs/charting/archived-drawings.md)。

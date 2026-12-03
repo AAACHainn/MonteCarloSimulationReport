@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+  DEFAULT_AVWAP_STYLE,
   anchorForLogicalIndex,
   createMarketDrawingSchema,
   distanceToSegment,
@@ -9,6 +10,7 @@ import {
   logicalIndexForAnchor,
   logicalIndexForTimelineAnchor,
   parseFibonacciRetracementPreferences,
+  parseAnchoredVwapPreferences,
   parseTrendLinePreferences,
   snapScreenPointTo45,
   serializeMarketDrawing,
@@ -42,6 +44,16 @@ const rthSession = {
 };
 
 describe("chart drawing geometry", () => {
+  it("restores AVWAP preferences with a legacy visibility flag", () => {
+    const style = { ...DEFAULT_AVWAP_STYLE, color: "#123456", width: 3 };
+    const legacyStyle = { ...style, visible: false };
+    expect(parseAnchoredVwapPreferences(JSON.stringify({
+      defaultStyle: legacyStyle, templates: [{ id: "curve", name: "我的曲线", style: legacyStyle }],
+    }))).toEqual({
+      defaultStyle: style, templates: [{ id: "curve", name: "我的曲线", style }],
+    });
+    expect(parseAnchoredVwapPreferences("{broken")).toEqual({ defaultStyle: DEFAULT_AVWAP_STYLE, templates: [] });
+  });
   it("snaps to horizontal, vertical and diagonal 45 degree directions", () => {
     expect(snapScreenPointTo45({ x: 0, y: 0 }, { x: 10, y: 1 }).y).toBeCloseTo(0);
     expect(snapScreenPointTo45({ x: 0, y: 0 }, { x: 1, y: 10 }).x).toBeCloseTo(0);
