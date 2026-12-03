@@ -116,6 +116,29 @@ describe("profile time and range coordinates", () => {
     ]);
   });
 
+  it("keeps Sunday volume in continuous calendars and honors ISO weekdays in daily calendars", () => {
+    const range = { start: Date.parse("2026-06-07T08:30Z"), end: Date.parse("2026-06-08T11:00Z") };
+    const calendar = { timezone: "UTC", weekdays: [7], openMinute: 540, closeMinute: 600 };
+    expect(profileDisplayRanges(range, { ...calendar, mode: "TWENTY_FOUR_SEVEN" })).toEqual([range]);
+    expect(profileDisplayRanges(range, { ...calendar, mode: "DAILY_SESSION" })).toEqual([
+      { start: Date.parse("2026-06-07T09:00Z"), end: Date.parse("2026-06-07T10:00Z") },
+    ]);
+  });
+
+  it("looks across the repeated fall clock time for an already open overnight session", () => {
+    const range = { start: Date.parse("2026-11-01T06:15Z"), end: Date.parse("2026-11-01T06:25Z") };
+    const hours = { timeZone: "America/New_York", start: 90, end: 70 };
+    expect(visibleProfileSessions(range, hours).map(({ date }) => date)).toEqual(["2026-11-02"]);
+    expect(profileDisplayRanges(range, { mode: "OVERNIGHT_SESSION", timezone: hours.timeZone,
+      openMinute: hours.start, closeMinute: hours.end, weekdays: [1, 7] })).toEqual([range]);
+  });
+
+  it("unions overlapping display intervals during the spring clock change", () => {
+    const range = { start: Date.parse("2026-03-08T06:00Z"), end: Date.parse("2026-03-08T09:00Z") };
+    expect(profileDisplayRanges(range, { mode: "OVERNIGHT_SESSION", timezone: "America/New_York",
+      openMinute: 190, closeMinute: 170, weekdays: [1, 7] })).toEqual([range]);
+  });
+
   it("retains the source endpoint of a partially formed column, regardless of click order", () => {
     const point = (firstSequence: number, lastSequence: number) => ({
       firstSequence, lastSequence, timestamp: "2026-06-05T13:30:00.000Z", bucketEnd: "2026-06-05T13:35:00.000Z",
@@ -133,14 +156,32 @@ describe("profile time and range coordinates", () => {
       end: { ...geometry.end, sourceSequence: null } } }).success).toBe(false);
   });
 
-  it("validates saved settings and refuses blank sequence query parameters", () => {
-    expect(parseVolumeProfilePreferences(null, true).us).toEqual({ enabled: true, timeZone: "America/Chicago", start: 510, end: 915 });
+  it("round-trips each session's style and keeps the existing session presets", () => {
+    expect(parseVolumeProfilePreferences(null, true).us).toMatchObject({ enabled: true, timeZone: "America/Chicago", start: 510, end: 915 });
     const saved = defaultVolumeProfilePreferences(false);
-    saved.asia = { enabled: true, timeZone: "Asia/Hong_Kong", start: 1425, end: 540 };
+    saved.asia = { enabled: true, timeZone: "Asia/Hong_Kong", start: 1425, end: 540,
+      style: { ...saved.asia.style, rows: 65, valueAreaPercent: 80, barColor: "#008877" } };
+    saved.europe.style.val = { ...saved.europe.style.val, visible: false, opacity: 25 };
     expect(parseVolumeProfilePreferences(JSON.stringify(saved), false)).toEqual(saved);
-    const { style, ...legacy } = saved;
-    expect(parseVolumeProfilePreferences(JSON.stringify(legacy), false)).toEqual({ ...legacy, style: DEFAULT_VOLUME_PROFILE_STYLE });
-    expect(style.rows).toBe(48);
+    expect(saved.us.style).toEqual(DEFAULT_VOLUME_PROFILE_STYLE);
+  });
+
+  it("copies a legacy shared style into independent session defaults without changing hours or visibility", () => {
+    const legacy = { enabled: true,
+      us: { enabled: false, timeZone: "America/New_York", start: 570, end: 960 },
+      asia: { enabled: true, timeZone: "Asia/Hong_Kong", start: 1425, end: 540 },
+      europe: { enabled: true, timeZone: "Europe/London", start: 420, end: 990 } };
+    const style = { ...DEFAULT_VOLUME_PROFILE_STYLE, rows: 91, widthPercent: 55,
+      poc: { ...DEFAULT_VOLUME_PROFILE_STYLE.poc, color: "#887733", pattern: "DOTTED" as const } };
+    const migrated = parseVolumeProfilePreferences(JSON.stringify({ ...legacy, style }), false);
+    expect(migrated).toEqual({ enabled: true, us: { ...legacy.us, style }, asia: { ...legacy.asia, style }, europe: { ...legacy.europe, style } });
+    expect(migrated.us.style).not.toBe(migrated.asia.style);
+    expect(migrated.asia.style.poc).not.toBe(migrated.europe.style.poc);
+    const withoutStyle = parseVolumeProfilePreferences(JSON.stringify(legacy), false);
+    expect(withoutStyle.asia).toEqual({ ...legacy.asia, style: DEFAULT_VOLUME_PROFILE_STYLE });
+  });
+
+  it("refuses blank sequence query parameters", () => {
     expect(volumeProfileQuerySchema.safeParse({ kind: "fixed", displaySession: "ETH", revealedSequence: "",
       fromSequence: "0", toSequence: "1" }).success).toBe(false);
   });

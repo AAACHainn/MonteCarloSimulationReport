@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { addCalendarDays, tradingDayBounds, tradingDayForTimestamp } from "./chunks";
 import { MAX_MARKET_BARS, type TradingSessionConfig } from "./types";
-import { DEFAULT_VALUE_AREA_PERCENT, DEFAULT_VOLUME_PROFILE_ROWS, DEFAULT_VOLUME_PROFILE_STYLE, volumeProfileRowsSchema, volumeProfileStyleSchema } from "./volume-profile-style";
+import { DEFAULT_VALUE_AREA_PERCENT, DEFAULT_VOLUME_PROFILE_ROWS, DEFAULT_VOLUME_PROFILE_STYLE, volumeProfileRowsSchema, volumeProfileStyleSchema, type VolumeProfileStyle } from "./volume-profile-style";
 
 export const MAX_VOLUME_PROFILE_SOURCE_BARS = 500_000;
 export const MAX_VOLUME_PROFILE_DAYS = 366;
@@ -14,14 +14,27 @@ export const profileTimeZoneSchema = z.string().max(80).refine((value) => {
 });
 const minute = z.number().int().min(0).max(1439);
 const sessionHours = z.object({ timeZone: profileTimeZoneSchema, start: minute, end: minute }).strict();
-export const profileSessionSchema = sessionHours.extend({ enabled: z.boolean() }).refine((value) => value.start !== value.end);
+export const profileSessionSchema = sessionHours.extend({
+  enabled: z.boolean(),
+  style: volumeProfileStyleSchema.optional(),
+}).refine((value) => value.start !== value.end);
+
+function withProfileStyle(session: z.infer<typeof profileSessionSchema>, fallback: VolumeProfileStyle = DEFAULT_VOLUME_PROFILE_STYLE) {
+  return { ...session, style: session.style ?? structuredClone(fallback) };
+}
+
 const preferencesSchema = z.object({
   enabled: z.boolean(),
   us: profileSessionSchema,
   asia: profileSessionSchema,
   europe: profileSessionSchema,
-  style: volumeProfileStyleSchema.default(DEFAULT_VOLUME_PROFILE_STYLE),
-});
+  style: volumeProfileStyleSchema.optional(),
+}).transform(({ enabled, us, asia, europe, style }) => ({
+  enabled,
+  us: withProfileStyle(us, style),
+  asia: withProfileStyle(asia, style),
+  europe: withProfileStyle(europe, style),
+}));
 export type VolumeProfilePreferences = z.infer<typeof preferencesSchema>;
 export type ProfileSessionHours = z.infer<typeof sessionHours>;
 export type ProfileTimeRange = { start: number; end: number };
@@ -48,12 +61,11 @@ export type VolumeProfileResponse = VolumeProfileResult & {
 export function defaultVolumeProfilePreferences(cmeEquity: boolean): VolumeProfilePreferences {
   return {
     enabled: false,
-    us: cmeEquity
+    us: withProfileStyle(cmeEquity
       ? { enabled: true, timeZone: "America/Chicago", start: 510, end: 915 }
-      : { enabled: true, timeZone: "America/New_York", start: 570, end: 960 },
-    asia: { enabled: false, timeZone: "Asia/Tokyo", start: 540, end: 930 },
-    europe: { enabled: false, timeZone: "Europe/London", start: 480, end: 990 },
-    style: DEFAULT_VOLUME_PROFILE_STYLE,
+      : { enabled: true, timeZone: "America/New_York", start: 570, end: 960 }),
+    asia: withProfileStyle({ enabled: false, timeZone: "Asia/Tokyo", start: 540, end: 930 }),
+    europe: withProfileStyle({ enabled: false, timeZone: "Europe/London", start: 480, end: 990 }),
   };
 }
 
@@ -76,7 +88,7 @@ export const volumeProfileQuerySchema = z.discriminatedUnion("kind", [
     timeZone: profileTimeZoneSchema, start: queryInteger.pipe(minute), end: queryInteger.pipe(minute) }),
 ]);
 
-const everyDay = [0, 1, 2, 3, 4, 5, 6];
+const everyDay = [1, 2, 3, 4, 5, 6, 7];
 function profileCalendar(hours: ProfileSessionHours): TradingSessionConfig {
   return { mode: hours.start > hours.end ? "OVERNIGHT_SESSION" : "DAILY_SESSION",
     timezone: hours.timeZone, openMinute: hours.start, closeMinute: hours.end, weekdays: everyDay };
@@ -86,13 +98,21 @@ export function profileSessionBounds(date: string, hours: ProfileSessionHours) {
   return tradingDayBounds(date, profileCalendar(hours));
 }
 
+function profileCalendarDates(range: ProfileTimeRange, calendar: TradingSessionConfig) {
+  const first = tradingDayForTimestamp(range.start, calendar);
+  const last = tradingDayForTimestamp(range.end - 1, calendar);
+  // A repeated or skipped wall-clock time can disagree with the actual overnight interval.
+  return calendar.mode === "OVERNIGHT_SESSION"
+    ? { first: addCalendarDays(first, -1), last: addCalendarDays(last, 1) }
+    : { first, last };
+}
+
 export function visibleProfileSessions(visible: ProfileTimeRange, hours: ProfileSessionHours) {
   if (visible.end <= visible.start) return [];
   const calendar = profileCalendar(hours);
-  const first = tradingDayForTimestamp(visible.start, calendar);
-  let date = tradingDayForTimestamp(visible.end - 1, calendar);
+  const { first, last } = profileCalendarDates(visible, calendar);
   const result: Array<{ date: string; range: ProfileTimeRange }> = [];
-  for (; date >= first; date = addCalendarDays(date, -1)) {
+  for (let date = last; date >= first; date = addCalendarDays(date, -1)) {
     const range = tradingDayBounds(date, calendar);
     if (range.start < visible.end && range.end > visible.start && range.end > range.start) result.push({ date, range });
   }
@@ -112,16 +132,19 @@ export function volumeProfileViewRanges(candles: readonly { timestamp: string; b
 
 export function profileDisplayRanges(range: ProfileTimeRange, calendar: TradingSessionConfig): ProfileTimeRange[] {
   if (range.end <= range.start) return [];
-  if (calendar.mode === "TWENTY_FOUR_SEVEN" && everyDay.every((day) => calendar.weekdays.includes(day))) return [range];
-  const first = tradingDayForTimestamp(range.start, calendar);
-  const last = tradingDayForTimestamp(range.end - 1, calendar);
+  if (calendar.mode === "TWENTY_FOUR_SEVEN") return [range];
+  const { first, last } = profileCalendarDates(range, calendar);
   const ranges: ProfileTimeRange[] = [];
   for (let date = first; date <= last; date = addCalendarDays(date, 1)) {
-    if (!calendar.weekdays.includes(new Date(date + "T00:00:00Z").getUTCDay())) continue;
+    const weekday = new Date(date + "T00:00:00Z").getUTCDay() || 7;
+    if (!calendar.weekdays.includes(weekday)) continue;
     const bounds = tradingDayBounds(date, calendar);
     const start = Math.max(range.start, bounds.start);
     const end = Math.min(range.end, bounds.end);
-    if (start < end) ranges.push({ start, end });
+    if (start >= end) continue;
+    const previous = ranges.at(-1);
+    if (previous && start <= previous.end) previous.end = Math.max(end, previous.end);
+    else ranges.push({ start, end });
   }
   return ranges;
 }

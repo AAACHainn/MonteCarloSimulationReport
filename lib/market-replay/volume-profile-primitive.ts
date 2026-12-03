@@ -7,6 +7,7 @@ import type { VolumeProfileStyle } from "./volume-profile-style";
 type Marker = { id: string; start: number; end: number; selected: boolean };
 type Graphic = { response: VolumeProfileResponse; style: VolumeProfileStyle; low: number; high: number };
 type Point = { x: number; y: number };
+type HandlePoint = Point & { candleX: number };
 const handleY = (height: number) => height - 19;
 
 function firstIndex(bars: AggregatedMarketBarData[], sequence: number) {
@@ -27,7 +28,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
   private revealed = -1;
   private cursor: { sequence: number; start: number | null } | null = null;
   private theme = chartThemes.light;
-  private handles: Array<{ marker: Marker; start: Point | null; end: Point | null }> = [];
+  private handles: Array<{ marker: Marker; start: HandlePoint | null; end: HandlePoint | null }> = [];
   private readonly profileView: IPrimitivePaneView = { zOrder: () => "bottom", renderer: () => ({ draw: (target) => this.renderProfiles(target) }) };
   private readonly markerView: IPrimitivePaneView = { zOrder: () => "top", renderer: () => ({ draw: (target) => this.renderMarkers(target) }) };
 
@@ -70,7 +71,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
     const handles = this.handles.find((item) => item.marker.id === id);
     if (!handles) return null;
     const start = handles.start ?? handles.end, end = handles.end ?? handles.start;
-    return start && end ? { start, end } : null;
+    return start && end ? { start: { x: start.candleX, y: start.y }, end: { x: end.candleX, y: end.y } } : null;
   }
 
   private xAt(index: number) {
@@ -131,12 +132,12 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
   private renderMarkers(target: Parameters<IPrimitivePaneRenderer["draw"]>[0]) {
     target.useMediaCoordinateSpace(({ context, mediaSize: { width, height } }) => {
       this.handles = [];
-      const point = (sequence: number, offset = 0): Point | null => {
+      const point = (sequence: number, offset = 0): HandlePoint | null => {
         if (sequence > this.revealed) return null;
         const index = firstIndex(this.bars, sequence);
         if (!this.bars[index] || this.bars[index].firstSequence > sequence) return null;
         const x = this.xAt(index);
-        return x === null || x + offset < 0 || x + offset > width ? null : { x: x + offset, y: handleY(height) };
+        return x === null || x + offset < 0 || x + offset > width ? null : { x: x + offset, y: handleY(height), candleX: x };
       };
       const draw = (position: Point, radius: number) => {
         context.beginPath();

@@ -18,8 +18,7 @@ type LineName = (typeof VOLUME_PROFILE_LINES)[number];
 type LineStyle = VolumeProfileStyle[LineName];
 const widthOptions = [1, 2, 3, 4] as const;
 
-export function readVolumeProfileStyle(form: HTMLFormElement, style: VolumeProfileStyle) {
-  const data = new FormData(form);
+export function readVolumeProfileStyle(form: HTMLFormElement, style: VolumeProfileStyle, data = new FormData(form)) {
   const number = (name: string) => {
     const value = data.get(name);
     return typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
@@ -136,11 +135,14 @@ function VolumeProfileLineEditor({ name, initial, defaultColor }: { name: LineNa
   </>;
 }
 
-export function VolumeProfileStyleFields({ style, error }: { style: VolumeProfileStyle; error?: boolean }) {
+export function VolumeProfileStyleFields({ style, error }: {
+  style: VolumeProfileStyle; error?: boolean;
+}) {
   const id = useId();
   const { mode } = useAppearance();
   const theme = resolveChartTheme(mode);
   const errorId = id + "-error";
+  const rowsHintId = id + "-rows-hint";
   const describedBy = error ? errorId : undefined;
   const quantities = [
     { key: "rows", label: t.rows, min: 2, max: MAX_VOLUME_PROFILE_ROWS },
@@ -149,35 +151,44 @@ export function VolumeProfileStyleFields({ style, error }: { style: VolumeProfil
     { key: "barOpacity", label: t.barOpacity, min: 0, max: 100 },
   ] as const;
   return <div className="space-y-3">
-    <fieldset className="rounded-md border p-3">
-      <legend className="px-1 text-sm font-medium">{t.bars}</legend>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {quantities.map(({ key, label, min, max }) => <div key={key} className="space-y-1">
-          <Label htmlFor={id + key}>{label}</Label>
-          <Input id={id + key} name={key} type="number" step={1} min={min} max={max} required defaultValue={style[key]}
-            aria-describedby={describedBy} />
-        </div>)}
-        <div className="space-y-1">
+    <section aria-labelledby={id + "-bars"} className="space-y-2">
+      <h3 id={id + "-bars"} className="text-sm font-semibold text-foreground">{t.barSettings}</h3>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+        {quantities.map(({ key, label, min, max }) => {
+          const showRowsHint = key === "rows";
+          return <div key={key} className="min-w-0 space-y-1">
+            <Label htmlFor={id + key}>{label}</Label>
+            <Input id={id + key} name={key} type="number" step={1} min={min} max={max} required defaultValue={style[key]}
+              className="tabular-nums" aria-describedby={showRowsHint ? [rowsHintId, describedBy].filter(Boolean).join(" ") : describedBy} />
+            {showRowsHint && <p id={rowsHintId} className="text-xs text-muted-foreground">{t.rowsHint(MAX_VOLUME_PROFILE_ROWS)}</p>}
+          </div>;
+        })}
+        <div className="col-span-2 flex items-center gap-3">
           <Label htmlFor={id + "barColor"}>{t.color}</Label>
-          <Input id={id + "barColor"} name="barColor" type="color" defaultValue={style.barColor ?? theme.selection} />
+          <Input id={id + "barColor"} name="barColor" type="color" defaultValue={(style.barColor ?? theme.selection).toLowerCase()}
+            className="w-12 cursor-pointer p-1.5" />
         </div>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{t.rowsHint(MAX_VOLUME_PROFILE_ROWS)}</p>
-    </fieldset>
-    {VOLUME_PROFILE_LINES.map((name) => {
-      const line = style[name];
-      return <fieldset key={name} className="rounded-md border p-3">
-        <legend className="px-1 text-sm font-medium">{t.line[name]}</legend>
-        <div className="flex flex-wrap items-center gap-3">
-          <Label className="flex min-h-10 items-center gap-2">
-            <input name={name + "-visible"} type="checkbox" className="h-4 w-4 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
-              defaultChecked={line.visible} aria-label={t.showLine(t.line[name])} />
-            {t.show}
-          </Label>
-          <VolumeProfileLineEditor name={name} initial={line} defaultColor={name === "poc" ? theme.selection : theme.text} />
-        </div>
-      </fieldset>;
-    })}
+    </section>
+    <section aria-labelledby={id + "-lines"} className="space-y-1 border-t pt-3">
+      <h3 id={id + "-lines"} className="text-sm font-semibold text-foreground">{t.referenceLines}</h3>
+      <ul className="divide-y divide-border">
+        {VOLUME_PROFILE_LINES.map((name) => <li key={name} className="flex items-center justify-between gap-3 py-1 text-sm">
+          <div className="min-w-0">
+            <span className="font-medium text-foreground">{t.line[name]}</span>
+            <span className="text-secondary-text">{` · ${t.lineDescription[name]}`}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-4">
+            <VolumeProfileLineEditor name={name} initial={style[name]} defaultColor={name === "poc" ? theme.selection : theme.text} />
+            <Label className="flex min-h-10 cursor-pointer items-center gap-2 whitespace-nowrap">
+              <input name={name + "-visible"} type="checkbox" className="h-4 w-4 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+                defaultChecked={style[name].visible} aria-label={t.showLine(t.line[name])} />
+              {t.show}
+            </Label>
+          </div>
+        </li>)}
+      </ul>
+    </section>
     {error && <p id={errorId} role="alert" className="text-sm text-destructive">{t.invalidStyle}</p>}
   </div>;
 }
@@ -188,8 +199,9 @@ export function FixedVolumeProfileSettings({ style, onClose, onSave }: {
   const [invalid, setInvalid] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
-  return <Dialog open title={t.fixedSettings} onClose={() => { if (!saving) onClose(); }}>
-    <form className="space-y-4" noValidate onSubmit={async (event) => {
+  return <Dialog open title={t.fixedSettings} className="max-w-xl" contentClassName="flex flex-col overflow-hidden p-0"
+    onClose={() => { if (!saving) onClose(); }}>
+    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={async (event) => {
       event.preventDefault();
       if (saving) return;
       const result = readVolumeProfileStyle(event.currentTarget, style);
@@ -203,9 +215,11 @@ export function FixedVolumeProfileSettings({ style, onClose, onSave }: {
       } catch { setSaveError(true); }
       finally { setSaving(false); }
     }}>
-      <fieldset disabled={saving}><VolumeProfileStyleFields style={style} error={invalid} /></fieldset>
-      {saveError && <p role="alert" className="text-sm text-destructive">{copy.marketReplay.drawingSaveError}</p>}
-      <div className="flex justify-end gap-2 border-t pt-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+        <fieldset className="min-w-0" disabled={saving}><VolumeProfileStyleFields style={style} error={invalid} /></fieldset>
+        {saveError && <p role="alert" className="text-sm text-destructive">{copy.marketReplay.drawingSaveError}</p>}
+      </div>
+      <div className="flex shrink-0 justify-end gap-2 border-t px-5 py-4">
         <Button type="button" variant="outline" disabled={saving} onClick={onClose}>{copy.common.cancel}</Button>
         <Button type="submit" disabled={saving}>{saving ? copy.marketReplay.drawingSaving : t.applyStyle}</Button>
       </div>

@@ -33,6 +33,7 @@ function setup(tool: DrawingTool | null = null) {
   const flush = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(fn => fn()); };
   const interaction = { contains: () => true, focus: vi.fn(), setPointerCapture: vi.fn(), hasPointerCapture: () => true, releasePointerCapture: vi.fn(),
     addEventListener: (type: string, fn: (event: never) => void) => listeners.set(type, fn), removeEventListener: (type: string) => listeners.delete(type) };
+  vi.stubGlobal("document", { activeElement: interaction });
   const bars = Array.from({ length: 5 }, (_, index) => ({ timestamp: `2026-10-01T00:0${index}:00.000Z`,
     bucketEnd: `2026-10-01T00:0${index + 1}:00.000Z`, firstSequence: index, lastSequence: index }));
   const timeline = new DrawingTimelineLocator(); timeline.setTimeline(bars, 60);
@@ -68,6 +69,27 @@ function setup(tool: DrawingTool | null = null) {
 }
 
 describe("fixed volume profile pointer", () => {
+  it("leaves Enter alone after focus moves to another control", () => {
+    const s = setup("FIXED_VOLUME_PROFILE");
+    vi.stubGlobal("document", { activeElement: {} });
+    const event = s.event();
+    s.emit("keydown", { ...event, key: "Enter" });
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(s.profile.setCursor).toHaveBeenLastCalledWith(null);
+  });
+
+  it("starts its own range even when another drawing tool left an anchor", () => {
+    const s = setup("FIXED_VOLUME_PROFILE");
+    Object.assign(s.core.drawingDraftRef, { current: { start: anchor, end: anchor } });
+    s.emit("pointerdown", s.event(110, 150));
+    expect(s.core.onCreateDrawingRef.current).not.toHaveBeenCalled();
+    s.emit("pointerdown", s.event(140, 150));
+    expect(s.core.onCreateDrawingRef.current).toHaveBeenCalledWith("FIXED_VOLUME_PROFILE", {
+      start: expect.objectContaining({ sourceSequence: 1 }),
+      end: expect.objectContaining({ sourceSequence: 4 }),
+    });
+  });
+
   it("uses only real candles and orders two reverse pointer picks by source sequence", () => {
     const s = setup("FIXED_VOLUME_PROFILE");
     s.emit("pointerdown", s.event(160, 100));
@@ -106,6 +128,26 @@ describe("fixed volume profile pointer", () => {
     expect(s.core.onUpdateDrawingRef.current).toHaveBeenCalledTimes(1);
     expect(s.core.onUpdateDrawingRef.current).toHaveBeenCalledWith(drawing.id, {
       start: expect.objectContaining({ sourceSequence: 0 }), end: expect.objectContaining({ sourceSequence: 4 }),
+    });
+  });
+
+  it("moves an offset profile handle from its candle center and keeps the bound on vertical motion", () => {
+    const s = setup();
+    s.chart.timeScale = () => ({ width: () => 500, coordinateToLogical: (x: number) => (x - 100) / 2,
+      getVisibleLogicalRange: () => ({ from: 0, to: 4 }), logicalToCoordinate: (index: number) => 100 + index * 2 });
+    s.profile.getDrawingCoordinates = () => ({ start: { x: 104, y: 281 }, end: { x: 104, y: 281 } });
+    s.arrow.hitTestAt.mockReturnValue(null as never);
+    s.core.drawingsRef.current = [{ ...drawing, type: "FIXED_VOLUME_PROFILE", style: DEFAULT_VOLUME_PROFILE_STYLE,
+      geometry: { start: anchor, end: anchor } }];
+    s.profile.hitTestAt.mockReturnValue({ drawingId: drawing.id, part: "end", priority: 3, distance: 0 });
+    s.emit("pointerdown", s.event(109, 281));
+    s.emit("pointerup", s.event(109, 270));
+    s.flush();
+    expect(s.core.onUpdateDrawingRef.current).not.toHaveBeenCalled();
+    s.emit("pointerdown", s.event(109, 281));
+    s.emit("pointerup", s.event(111, 281));
+    expect(s.core.onUpdateDrawingRef.current).toHaveBeenCalledWith(drawing.id, {
+      start: anchor, end: expect.objectContaining({ sourceSequence: 3 }),
     });
   });
 });

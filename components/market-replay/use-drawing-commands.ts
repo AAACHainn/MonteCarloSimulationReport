@@ -145,18 +145,19 @@ export function useDrawingCommands(options: {
       if (current.disabled || current.editor || pointerHeld || submitting.current) return;
       const direction = replayDrawingNudgeKey(event);
       const id = current.selectedDrawingId;
-      if (direction && id && !id.startsWith("temporary-") && !frozenPaste.current && current.chartApi.current?.nudgeDrawing && isDrawingNudgeTarget(event.target, id)) {
+      const drawing = id && !id.startsWith("temporary-") ? current.drawings.find(item => item.id === id) : undefined;
+      const canTranslate = drawing && drawing.type !== "FIXED_VOLUME_PROFILE";
+      if (direction && canTranslate && !frozenPaste.current && current.chartApi.current?.nudgeDrawing && isDrawingNudgeTarget(event.target, drawing.id)) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        nudge(direction, event.repeat, id);
+        nudge(direction, event.repeat, drawing.id);
         return;
       }
       if (event.repeat || isNudging()) return;
       const action = replayDrawingEditShortcut(event, current.platform);
       if (!action) return;
       if (action === "copy") {
-        const drawing = current.drawings.find(item => item.id === current.selectedDrawingId && !item.id.startsWith("temporary-"));
-        if (!drawing || frozenPaste.current) return;
+        if (!canTranslate || frozenPaste.current) return;
         clipboard.current = cloneDrawingValue(drawing);
       } else if (action === "paste") {
         if (!clipboard.current) return;

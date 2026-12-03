@@ -89,8 +89,8 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
     if (!view || !enabled) return { sessionTasks: [], outsideRth };
     if (volumeProfile?.enabled) {
       for (const name of VOLUME_PROFILE_SESSIONS) {
-        const hours = volumeProfile[name];
-        if (!hours.enabled) continue;
+        const { enabled: sessionEnabled, style, ...hours } = volumeProfile[name];
+        if (!sessionEnabled) continue;
         const instances = new Map(view.ranges.flatMap((range) => visibleProfileSessions(range, hours)).map((item) => [item.date, item.range]));
         if (displaySession === "RTH" && barCountSession) {
           const end = view.ranges.at(-1)!.end;
@@ -99,8 +99,7 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
         }
         for (const [date, range] of instances) {
           if (barCountSession && !profileDisplayRanges(range, barCountSession).length) continue;
-          dated.push({ start: range.start, task: { style: volumeProfile.style,
-            request: { kind: "session", date, timeZone: hours.timeZone, start: hours.start, end: hours.end } } });
+          dated.push({ start: range.start, task: { style, request: { kind: "session", date, ...hours } } });
         }
       }
     }
@@ -125,27 +124,29 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
     displaySession, sessionId, projectionId, propRoundNumber]);
   const [records, setRecords] = useState<Record<string, ProfileRecord>>({});
   const [retry, setRetry] = useState(0);
-  const keys = tasks.map((task) => requestKey(scope, task));
-  const taskKey = JSON.stringify(keys);
+  const owned = useRef(new Set<string>()).current;
+  const keys = new Set(tasks.map((task) => requestKey(scope, task)));
+  const hasTasks = keys.size > 0;
   const latest = useRef({ tasks, keys, records, revealed, scope });
   latest.current = { tasks, keys, records, revealed, scope };
 
   useEffect(() => {
-    if (!sessionId || !projectionId || taskKey === "[]") return;
+    if (!sessionId || !projectionId || !hasTasks) return;
     let active = true;
-    const owned = new Set<string>();
     const refresh = () => {
       const state = latest.current;
       if (state.scope !== scope) return;
       const candidates = state.tasks.map((task) => {
         const base = requestKey(scope, task);
         const through = task.request.kind === "fixed" ? Math.min(state.revealed, task.request.toSequence) : state.revealed;
-        return { task, base, through, known: state.records[base] };
-      }).sort((a, b) => Number(volumeProfileRecordVisible(a.known, a.through)) - Number(volumeProfileRecordVisible(b.known, b.through)));
+        const record = state.records[base];
+        const known = volumeProfileRecordVisible(record, through) ? record : undefined;
+        return { task, base, through, known };
+      }).sort((a, b) => (a.known?.through ?? -1) - (b.known?.through ?? -1));
       for (const { task, base, through, known } of candidates) {
         if (owned.size >= MAX_LOCAL_REQUESTS) break;
         if (through < 0) continue;
-        if (owned.has(base) || (volumeProfileRecordVisible(known, through) && (known.error || known.through === through || !known.response?.developing))) continue;
+        if (owned.has(base) || (known && (known.error || known.through === through || !known.response?.developing))) continue;
         const done = completed.get(base);
         if (volumeProfileRecordVisible(done, through)) {
           setRecords((current) => current[base] === done ? current : { ...current, [base]: done });
@@ -160,10 +161,10 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
         if (!pending) continue;
         owned.add(base);
         const publish = (record: ProfileRecord) => {
-          if (!active || latest.current.scope !== scope || latest.current.revealed < through) return;
+          if (!active || latest.current.scope !== scope || latest.current.revealed < through || !latest.current.keys.has(base)) return;
           setRecords((current) => {
-            const visible = new Set(latest.current.keys);
-            return { ...Object.fromEntries(Object.entries(current).filter(([key]) => visible.has(key))), [base]: record };
+            if (!latest.current.keys.has(base) || latest.current.revealed < through) return current;
+            return { ...Object.fromEntries(Object.entries(current).filter(([key]) => latest.current.keys.has(key))), [base]: record };
           });
         };
         void pending.then((response) => {
@@ -181,28 +182,30 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
     const initial = window.setTimeout(refresh, 120);
     const timer = window.setInterval(refresh, REFRESH_MS);
     return () => { active = false; window.clearTimeout(initial); window.clearInterval(timer); };
-  }, [datasetId, displaySession, projectionId, propRoundNumber, retry, scope, sessionId, taskKey]);
+  }, [datasetId, displaySession, hasTasks, owned, projectionId, propRoundNumber, retry, scope, sessionId]);
 
-  const { graphics, error } = useMemo(() => {
+  const { graphics, error, fixedOutsideRth } = useMemo(() => {
     const graphics = [];
     let error: string | undefined;
+    let fixedOutsideRth = false;
     for (const task of tasks) {
       const through = task.request.kind === "fixed" ? Math.min(revealed, task.request.toSequence) : revealed;
       const record = records[requestKey(scope, task)];
       if (!volumeProfileRecordVisible(record, through)) continue;
       error ??= record.error;
       const response = record.response;
+      if (task.request.kind === "fixed" && response?.outsideDisplaySession) fixedOutsideRth = true;
       if (!response?.rows.length) continue;
       const area = areaFor(response, task.style.valueAreaPercent);
       graphics.push({ response, style: task.style, low: area.lower, high: area.upper });
     }
-    return { graphics, error };
+    return { graphics, error, fixedOutsideRth };
   }, [tasks, revealed, records, scope]);
   useLayoutEffect(() => {
     volumeProfilePrimitiveRef.current?.setProfiles(visibleBars, graphics, theme, revealed);
   }, [graphics, revealed, theme, visibleBars, volumeProfilePrimitiveRef]);
 
-  return { error, outsideRth, retry: () => {
+  return { error, outsideRth: outsideRth || fixedOutsideRth, retry: () => {
     setRecords((current) => Object.fromEntries(Object.entries(current).filter(([, record]) => !record.error)));
     setRetry((current) => current + 1);
   } };

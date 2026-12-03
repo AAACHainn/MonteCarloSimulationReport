@@ -234,8 +234,8 @@ export function IndicatorSettingsDialog({
             </div>
           </header>
 
+          {active.id === "volume-profile" && volumeProfile ? <VolumeProfileSettings {...volumeProfile} /> :
           <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-            {active.id === "volume-profile" && volumeProfile && <VolumeProfileSettings {...volumeProfile} />}
             {active.id === "countdown" || active.id === "volume" ? (
               <div className="rounded-md border border-dashed bg-slate-50 dark:bg-muted p-5 text-sm text-slate-600 dark:text-secondary-text">
                 {copy.marketReplay.indicatorNoAdditionalOptions}
@@ -406,7 +406,7 @@ export function IndicatorSettingsDialog({
                 {emaError ? <p className="text-xs text-red-600 dark:text-negative lg:col-span-2" role="alert">{emaError}</p> : null}
               </div>
             ) : null}
-          </div>
+          </div>}
         </section>
       </div>
     </Dialog>

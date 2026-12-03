@@ -22,14 +22,31 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     shortcutsActiveRef, drawingToolRef, drawingsRef, drawingGroupsRef, selectedDrawingIdRef, onDrawingToolChangeRef, onSelectedDrawingIdChangeRef, drawingEditingLockedRef,
     onCreateDrawingRef, onUpdateDrawingRef, onDeleteDrawingRef, onOpenDrawingStyleRef, displayIntervalSecondsRef, sourceIntervalSecondsRef,
     setContextMenu, drawingDraftRef, drawingDraftCoordinateRef, drawingPreviewRef, syncDrawingPrimitive,
-    setChartCursor, priceTickSize, volumeProfilePrimitiveRef, drawingTool,
+    setChartCursor, priceTickSize, volumeProfilePrimitiveRef, drawingTool, replaySession, hiddenAfter,
   } = core;
   const keyboardSequence = useRef<number | null>(null);
+  const profileDraft = useRef<TrendLineGeometry | null>(null);
+  const projectionId = replaySession?.activeProjectionId;
   useEffect(() => {
+    profileDraft.current = null;
     keyboardSequence.current = null;
     volumeProfilePrimitiveRef.current?.setCursor(null);
-    if (drawingTool === DRAWING_TYPE_VOLUME_PROFILE) interactionRef.current?.focus({ preventScroll: true });
-  }, [drawingTool, interactionRef, volumeProfilePrimitiveRef]);
+    if (drawingTool === DRAWING_TYPE_VOLUME_PROFILE) {
+      if (drawingDraftRef.current) {
+        drawingDraftRef.current = null;
+        drawingDraftCoordinateRef.current = null;
+        syncDrawingPrimitive();
+      }
+      interactionRef.current?.focus({ preventScroll: true });
+    }
+  }, [drawingDraftCoordinateRef, drawingDraftRef, drawingTool, interactionRef, projectionId, syncDrawingPrimitive, visibilityScope, volumeProfilePrimitiveRef]);
+  const hiddenThrough = hiddenAfter?.bar.lastSequence;
+  useEffect(() => {
+    if (hiddenThrough === undefined || (profileDraft.current?.end.sourceSequence ?? -1) <= hiddenThrough) return;
+    profileDraft.current = null;
+    keyboardSequence.current = null;
+    volumeProfilePrimitiveRef.current?.setCursor(null);
+  }, [hiddenThrough, volumeProfilePrimitiveRef]);
   useEffect(() => {
     const container = containerRef.current;
     const interaction = interactionRef.current;
@@ -107,14 +124,14 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
     };
     const showProfileCursor = (bar: AggregatedMarketBarData) => {
       keyboardSequence.current = bar.firstSequence;
-      volumeProfilePrimitiveRef.current?.setCursor({ sequence: bar.firstSequence, start: drawingDraftRef.current?.start.sourceSequence ?? null });
+      volumeProfilePrimitiveRef.current?.setCursor({ sequence: bar.firstSequence, start: profileDraft.current?.start.sourceSequence ?? null });
     };
     const pickProfileBar = (bar: AggregatedMarketBarData) => {
       interaction.focus({ preventScroll: true });
       const next = fixedVolumeProfileGeometry(bar, bar);
-      const first = drawingDraftRef.current;
+      const first = profileDraft.current;
       if (!first) {
-        commitDraft(next, null);
+        profileDraft.current = next;
         onSelectedDrawingIdChangeRef.current(null);
         showProfileCursor(bar);
         return;
@@ -122,7 +139,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       const geometry = first.start.sourceSequence! <= bar.firstSequence
         ? { start: first.start, end: next.end } : { start: next.start, end: first.end };
       onCreateDrawingRef.current(DRAWING_TYPE_VOLUME_PROFILE, geometry);
-      commitDraft(null, null);
+      profileDraft.current = null;
       keyboardSequence.current = null;
       volumeProfilePrimitiveRef.current?.setCursor(null);
       drawingToolRef.current = null;
@@ -396,8 +413,10 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
       const drawingType = drawingsRef.current.find((item) => item.id === dragging!.id)?.type;
       if (drawingType === DRAWING_TYPE_VOLUME_PROFILE && (dragging.kind === "start" || dragging.kind === "end")) {
         const rect = container.getBoundingClientRect();
-        const bar = profileBarAt(event.clientX - rect.left, event.clientY - rect.top);
-        if (bar) geometry = resizeFixedVolumeProfileGeometry(dragging.geometry, dragging.kind, bar);
+        const x = dragging[dragging.kind].x;
+        const y = event.clientY - rect.top;
+        const bar = profileBarAt(x + event.clientX - dragging.clientX, y);
+        if (bar) geometry = bar === profileBarAt(x, y) ? dragging.geometry : resizeFixedVolumeProfileGeometry(dragging.geometry, dragging.kind, bar);
       } else if (dragging.kind === "line") {
         const dx = event.clientX - dragging.clientX;
         const dy = event.clientY - dragging.clientY;
@@ -554,6 +573,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         commitDraft(null, null);
         abcdDraftRef.current = null;
         syncDrawingPrimitive();
+        profileDraft.current = null;
         keyboardSequence.current = null;
         volumeProfilePrimitiveRef.current?.setCursor(null);
         drawingToolRef.current = null;
@@ -562,6 +582,7 @@ export function useReplayChartDrawingPointer(core: ReturnType<typeof useReplayCh
         return;
       }
       if (!drawingEditingLockedRef.current && drawingToolRef.current === DRAWING_TYPE_VOLUME_PROFILE
+        && document.activeElement === interaction
         && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
         && ["ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) {
         const current = barsRef.current;

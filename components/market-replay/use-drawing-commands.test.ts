@@ -2,6 +2,7 @@ import { webcrypto } from "node:crypto";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { DrawingHistory } from "@/lib/market-replay/drawing-history";
 import { DEFAULT_TREND_LINE_STYLE, type MarketDrawing, type TrendLineDrawing } from "@/lib/market-replay/chart-drawings";
+import { DEFAULT_VOLUME_PROFILE_STYLE } from "@/lib/market-replay/volume-profile-style";
 import { useDrawingCommands } from "./use-drawing-commands";
 const rt = vi.hoisted(() => ({ index: 0, slots: [] as unknown[], effects: [] as (() => void)[], input: false, dialog: false, menu: false, recording: false,
   history: null as DrawingHistory | null }));
@@ -83,6 +84,20 @@ function setup() {
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 describe("drawing edit keyboard and clipboard lifecycle", () => {
+  it("does not consume copy or nudge keys for fixed volume profiles or replace the existing clipboard", async () => {
+    const app = setup();
+    keyboard("KeyC");
+    const fixed = { ...drawing, id: "profile", type: "FIXED_VOLUME_PROFILE", style: DEFAULT_VOLUME_PROFILE_STYLE } as const;
+    app.options.drawings = [...app.options.drawings, fixed];
+    app.options.selectedDrawingId = fixed.id;
+    app.render();
+    expect(keyboard("KeyC").preventDefault).not.toHaveBeenCalled();
+    expect(arrow("ArrowRight").preventDefault).not.toHaveBeenCalled();
+    expect(keyboard("KeyV").preventDefault).toHaveBeenCalledOnce();
+    await flush();
+    expect(app.options.chartApi.current.positionCopy).toHaveBeenCalledWith(drawing);
+  });
+
   it("copies without creating and pastes immediately only at a valid pointer position", async () => {
     const app = setup(); expect(keyboard("KeyC").preventDefault).toHaveBeenCalledOnce();
     await flush(); expect(app.fetched).toHaveLength(0);
