@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planPdfCharts, pdfVolumeCount, type PdfWindowReader } from "./pdf-planner";
+import { planPdfCharts, planPdfExportCharts, pdfVolumeCount, type PdfWindowReader } from "./pdf-planner";
 import { pdfBars, pdfEntry } from "./pdf-test-fixtures";
 import { parsePdfDetails, defaultPdfFieldIds, replayFilterSearchParams, describePdfFilters } from "./pdf-settings";
 import { createEmptyReplayJournalFilters, readReplayJournalFilters } from "./journal-filters";
@@ -14,6 +14,17 @@ function reader(count = 1200, stride = 1): PdfWindowReader {
   };
 }
 describe("PDF chart planning", () => {
+  it("exports random training by round and trade number, even when market times go backwards or repeat", async () => {
+    const entries = [
+      { ...pdfEntry(4, 710, 720), randomRoundNumber: 3, roundEndSequence: 729 },
+      { ...pdfEntry(2, 700, 725), randomRoundNumber: 1, roundEndSequence: 735 },
+      { ...pdfEntry(3, 70, 72), randomRoundNumber: 2, roundEndSequence: 74 },
+      { ...pdfEntry(1, 710, 720), randomRoundNumber: 1, roundEndSequence: 735 },
+    ];
+    const pages = await planPdfExportCharts(entries, entry => reader(entry.roundEndSequence! + 1));
+    expect(pages.map(page => page.entryIds)).toEqual([["entry-1"], ["entry-2"], ["entry-3"], ["entry-4"]]);
+    expect(pages.map(page => page.toSequence)).toEqual([735, 735, 74, 729]);
+  });
   it("combines adjacent trades, counts real aggregated candles, and limits density", async () => {
     const entries = Array.from({ length: 7 }, (_, n) => pdfEntry(n + 1, 700 + n * 10, 705 + n * 10));
     const pages = await planPdfCharts(entries, reader(1000, 10));

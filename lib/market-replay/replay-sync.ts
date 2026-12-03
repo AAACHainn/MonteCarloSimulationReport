@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { sqliteWriteTransaction } from "@/lib/sqlite-write";
 import type { MarketBar } from "@prisma/client";
 import { hydrateTrainingLots } from "@/lib/paper-trading/serialize";
@@ -128,7 +129,7 @@ export async function syncReplayToTarget(
       }
       const statsSession = await ensurePaperTradeStats(session as SessionRecord, tx);
       let account = { ...session, ...statsSession };
-      if (getReplayScope()?.mode === "TRAINING") await hydrateTrainingLots(tx, session.id);
+      if (isTrainingMode(getReplayScope()?.mode)) await hydrateTrainingLots(tx, session.id);
       let state = serializePaperSession(statsSession);
       let orders = (await tx.paperOrder.findMany({
         where: { sessionId: account.id, status: "PENDING" }, orderBy: [{ createdSequence: "asc" }, { id: "asc" }],

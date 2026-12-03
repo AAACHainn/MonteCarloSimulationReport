@@ -1,5 +1,6 @@
 "use client";
 
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, Loader2, RefreshCw } from "lucide-react";
@@ -30,7 +31,7 @@ export function PaperAccountCreateForm({ busy, error, onCreate }: {
   const currency = "USDT";
   const [wallet, setWallet] = useState<SessionWalletPreview | null>(null), [walletError, setWalletError] = useState("");
   const [walletRevision, setWalletRevision] = useState(0);
-  const managed = session?.mode === "TRAINING" && !!session.userId;
+  const managed = isTrainingMode(session?.mode) && !!session.userId;
   const isProp = category === "PROP_PRACTICE";
   const t = copy.propPractice;
   const selected = templates.find(row => row.versions[0]?.id === templateId);

@@ -1,3 +1,4 @@
+import { replayModeLabelKey } from "@/lib/replay-sessions/types";
 import { withReplaySessionRoute, journalScopeWhere, entryProjectionWhere, getReplayScope } from '@/lib/replay-sessions/scope';
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
@@ -34,7 +35,7 @@ async function handleGET(_request: Request, context: RouteContext) {
       journalSession: { archivedAt: session.archivedAt },
     }));
     const scope = getReplayScope();
-    const caption = scope ? `${session.name} · ${scope.mode === "TRAINING" ? copy.replaySessions.training : copy.replaySessions.liveReplay} · ${copy.replaySessions.source}` : undefined;
+    const caption = scope ? `${session.name} · ${copy.replaySessions[replayModeLabelKey(scope.mode)]} · ${copy.replaySessions.source}` : undefined;
     const workbook = await createReplayJournalExcel(entries, caption);
     const filename = replayJournalExcelFilename(session.name, session.id);
     const encodedFilename = encodeURIComponent(filename).replace(/[!'()*]/g, (character) => (

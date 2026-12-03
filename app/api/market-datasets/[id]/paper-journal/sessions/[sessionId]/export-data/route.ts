@@ -1,3 +1,4 @@
+import { replayModeLabelKey } from "@/lib/replay-sessions/types";
 import { withReplaySessionRoute, journalScopeWhere, entryProjectionWhere, getReplayScope } from '@/lib/replay-sessions/scope';
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
@@ -30,7 +31,7 @@ async function handleGET(request: Request, context: { params: Promise<{ id: stri
   const all = records.entries.map((e) => serializeReplayJournalEntry({ ...e, journalSession: { archivedAt: records.session!.archivedAt } }));
   const entries = all.filter(compiled.test);
   const snapshot: PdfSnapshot = {
-    session: { id: records.session.id, name: getReplayScope() ? `${records.session.name} · ${getReplayScope()!.mode === "TRAINING" ? copy.replaySessions.training : copy.replaySessions.liveReplay} · ${copy.replaySessions.source}` : records.session.name,
+    session: { id: records.session.id, name: getReplayScope() ? `${records.session.name} · ${copy.replaySessions[replayModeLabelKey(getReplayScope()!.mode)]} · ${copy.replaySessions.source}` : records.session.name,
       createdAt: records.session.createdAt.toISOString(), currency: records.session.currency, totalCount: all.length },
     dataset: serializeMarketDataset({ ...records.dataset, progress: null }),
     entries, summary: calculateReplayJournalSummary(entries), filters,

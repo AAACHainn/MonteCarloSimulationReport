@@ -50,6 +50,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
   const {
     loadTradeAnnotations, loadWindow,
   } = drawingWindow;
+  const randomTraining = replaySession?.mode === "RANDOM_TRAINING";
   const reloadPaper = useCallback(async () => {
     const response = await fetch(`/api/market-datasets/${dataset.id}/paper-session`);
     const data = await response.json();
@@ -110,7 +111,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
         },
       });
       if (signal.aborted) return false;
-      if (wire.flatAdvanceUnavailable) { setSaveStatus("saved"); return false; }
+      if (wire.flatAdvanceUnavailable) { setSaveStatus("saved"); return "flat-unavailable"; }
       const data = resolveReplayServerResponse(wire, confirmedPaperSnapshotRef.current,
         (body.expectedPaperVersion ?? body.expectedVersion ?? null) as number | null);
       const current = latestReplayRef.current;
@@ -233,6 +234,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
     shouldContinue: () => boolean = () => true,
     playbackIntent?: ReplayPlaybackIntent,
     flatOnly = false,
+    sourceCount?: number,
   ) => {
     let current = latestReplayRef.current;
     if (!current || viewChangingRef.current || advancingRef.current || paperMutationActiveRef.current) return false;
@@ -243,7 +245,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
     try {
       await advanceCompletionRef.current;
       await paperMutationChainRef.current;
-      if (!(await flushVisible())) return false;
+      if (!(await flushVisible()) || !shouldContinue()) return false;
       advancingRef.current = true; ownsAdvance = true;
       advanceCompletionRef.current = new Promise<void>(resolve => { resolveAdvance = resolve; });
       current = latestReplayRef.current;
@@ -253,6 +255,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
       let lastSourceBar = currentSourceBarRef.current;
       let reachedVisibleBucket = false;
       let propStopped = false;
+      let useFlatAdvance = flatOnly;
       for (let attempt = 0; attempt < 64 && next.currentSequence < next.barCount - 1; attempt += 1) {
         const live = playbackWindow();
         const abrValue = calculateLatestAbr(live.warmupBars, live.bars, abrLength);
@@ -262,8 +265,9 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
         const ok = await executeServerAdvance(`/api/market-datasets/${dataset.id}/replay/advance`, {
           requestId: createUuid(), expectedCurrentSequence: next.currentSequence,
           historyVersion: dataset.historyVersion ?? 1, expectedVersion: snapshot?.session.version ?? null,
-          count: 1, displayIntervalSeconds: next.displayIntervalSeconds, displaySession: next.displaySession,
-          ...(flatOnly ? { flatOnly: true, abrHistoryStartSequence: historyFirst?.firstSequence ?? next.currentSequence + 1 } : {}),
+          count: sourceCount ?? 1, ...(sourceCount !== undefined ? { sourceCount: true } : {}),
+          displayIntervalSeconds: next.displayIntervalSeconds, displaySession: next.displaySession,
+          ...(useFlatAdvance ? { flatOnly: true, abrHistoryStartSequence: historyFirst?.firstSequence ?? next.currentSequence + 1 } : {}),
           abrValue: abrValue !== null && abrValue > 0 ? abrValue : null, abrLength, displayUtcOffsetMinutes,
         }, async (data) => {
           if (!Array.isArray(data.aggregatedBars) || data.aggregatedBars.some(bar => bar.lastSequence > data.currentSequence)) {
@@ -284,7 +288,11 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
             advancedDisplayBars(window.bars, data.fromSequence, previousTail));
           if (data.fills.length) void loadTradeAnnotations(chartWindowDetachedRef.current ? barsRef.current : window.bars.slice(-DEFAULT_REPLAY_MAX_VISIBLE_BARS));
         });
-        if (!ok) return false;
+        if (ok === "flat-unavailable" && randomTraining && useFlatAdvance && shouldContinue()) {
+          useFlatAdvance = false;
+          continue;
+        }
+        if (ok !== true) return false;
         if (propStopped || reachedVisibleBucket || !shouldContinue()) break;
       }
       return reachedVisibleBucket || (flatOnly && next.currentSequence > current.currentSequence);
@@ -303,7 +311,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
     }
   }, [abrLength, autoPausePlayback, beginBuffering, commitConfirmedPaperSnapshot, confirmedPaperSnapshotRef, dataset.id,
     dataset.historyVersion, displayUtcOffsetMinutes, endBuffering, executeServerAdvance, flushVisible, latestReplayRef,
-    getDisplayCache, loadTradeAnnotations, paperMutationActiveRef, paperMutationChainRef, setReplay, advanceCompletionRef, advancingRef, barsRef, currentSourceBarRef, historyConflictRef, indicatorWarmupCountRef, setCurrentSourceBar, setPaperError, viewChangingRef, playbackWindow, applyPlaybackWindow, chartWindowDetachedRef]);
+    getDisplayCache, loadTradeAnnotations, paperMutationActiveRef, paperMutationChainRef, randomTraining, setReplay, advanceCompletionRef, advancingRef, barsRef, currentSourceBarRef, historyConflictRef, indicatorWarmupCountRef, setCurrentSourceBar, setPaperError, viewChangingRef, playbackWindow, applyPlaybackWindow, chartWindowDetachedRef]);
 
   const processServerBars = useCallback(async (
     requestedCount: number,
@@ -416,7 +424,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
         getDisplayCache(current!.displayIntervalSeconds, current!.displaySession).schedulePersist(advancedDisplayBars(aggregates, sourceCursor, previousDisplayTail));
         if (data.fills.length) void loadTradeAnnotations(chartWindowDetachedRef.current ? barsRef.current : aggregates.slice(-DEFAULT_REPLAY_MAX_VISIBLE_BARS));
       });
-      return ok ? processedCount : 0;
+      return ok === true ? processedCount : 0;
     } catch (error) {
       endBuffering();
       if (error instanceof HistoryVersionConflict) {
@@ -464,6 +472,10 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
         playbackClockRef.current = now;
         playbackAccumulatorRef.current = advance.accumulator;
         if (advance.count > 0) {
+          if (randomTraining) {
+            await fastForwardToNextVisibleBar(isCurrentPlayback, playbackIntent, false, advance.count);
+            return;
+          }
           let nextSource = marketCache.readMemoryBarsAfter(current.currentSequence, 1)[0];
           if (!nextSource) {
             const anchor = tradingDayForTimestamp(
@@ -507,7 +519,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
       if (playbackEpochRef.current === epoch) playbackEpochRef.current += 1;
       cancelAnimationFrame(frame);
     };
-  }, [autoPausePlayback, beginBuffering, capturePlaybackIntent, dataset.sourceIntervalSeconds, dataset.startTime, displayMarketSession, endBuffering, fastForwardToNextVisibleBar, latestReplayRef, marketCache, marketSession, processServerBars, readReplayData, replayStatus, currentSourceBarRef, playbackAccumulatorRef, playbackClockRef, playbackEpochRef, setPaperError]);
+  }, [autoPausePlayback, beginBuffering, capturePlaybackIntent, dataset.sourceIntervalSeconds, dataset.startTime, displayMarketSession, endBuffering, fastForwardToNextVisibleBar, latestReplayRef, marketCache, marketSession, processServerBars, randomTraining, readReplayData, replayStatus, currentSourceBarRef, playbackAccumulatorRef, playbackClockRef, playbackEpochRef, setPaperError]);
 
   useEffect(() => {
     const pauseWhenHidden = () => {
@@ -663,6 +675,10 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
       if (!(await flushVisible())) return;
       if (isCancelled()) return;
       const snapshot = confirmedPaperSnapshotRef.current;
+      if (randomTraining) {
+        await fastForwardToNextVisibleBar(() => !isCancelled(), undefined, !snapshot || canAdvanceFlatAccount(snapshot.session, snapshot.activeOrders.length, snapshot.openLots?.length ?? 0));
+        return;
+      }
       if (paperSessionLoadedRef.current && (!snapshot || canAdvanceFlatAccount(snapshot.session, snapshot.activeOrders.length, snapshot.openLots?.length ?? 0))) {
         if (await fastForwardToNextVisibleBar(() => !isCancelled(), undefined, true)) return;
         if (isCancelled() || recoveryRequiredRef.current || historyConflictRef.current) return;
@@ -709,7 +725,7 @@ export function useReplayEngine(core: ReturnType<typeof useReplayCore>, drawingW
         if (processed < inBucket.length || inBucket.length < candidates.length) break;
       }
     }, canStart);
-  }, [checkingOrder, dataset.sourceIntervalSeconds, dataset.startTime, displayMarketSession, fastForwardToNextVisibleBar, flushVisible, journalReview, latestReplayRef, marketCache, marketSession, paperMutationChainRef, processServerBars, returnToLiveWindow, correctionPending, dateDialogOpen, dateDialogOpening, dateForwarding, confirmedPaperSnapshotRef, paperSessionLoadedRef, advanceCompletionRef, chartWindowDetachedRef, currentSourceBarRef, historyConflictRef, manualStepsRef, preparingEntryCheckRef, recoveryRequiredRef, requestRetryingRef, viewChangingRef]);
+  }, [checkingOrder, dataset.sourceIntervalSeconds, dataset.startTime, displayMarketSession, fastForwardToNextVisibleBar, flushVisible, journalReview, latestReplayRef, marketCache, marketSession, paperMutationChainRef, processServerBars, randomTraining, returnToLiveWindow, correctionPending, dateDialogOpen, dateDialogOpening, dateForwarding, confirmedPaperSnapshotRef, paperSessionLoadedRef, advanceCompletionRef, chartWindowDetachedRef, currentSourceBarRef, historyConflictRef, manualStepsRef, preparingEntryCheckRef, recoveryRequiredRef, requestRetryingRef, viewChangingRef]);
 
   const enterJournalReview = useCallback(async (focus: JournalFocus) => {
     const current = latestReplayRef.current;

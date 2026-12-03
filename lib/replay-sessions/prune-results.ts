@@ -11,7 +11,8 @@ export async function pruneReplayResults(tx: Prisma.TransactionClient, replaySes
     select: { targetProjectionId: true },
   }) : null;
   const rounds = await tx.propPracticeRound.findMany({ where: { replaySessionId }, select: { projectionId: true } });
-  const kept = [session.activeProjectionId, pending?.targetProjectionId, ...rounds.map(round => round.projectionId)].filter((id): id is string => Boolean(id));
+  const randomRounds = await tx.randomTrainingRound.findMany({ where: { replaySessionId }, select: { projectionId: true } });
+  const kept = [session.activeProjectionId, pending?.targetProjectionId, ...rounds.map(round => round.projectionId), ...randomRounds.map(round => round.projectionId)].filter((id): id is string => Boolean(id));
   await tx.replayProjection.deleteMany({ where: { replaySessionId, id: { notIn: kept } } });
   await tx.replayCommand.deleteMany({ where: { replaySessionId, projections: { none: {} } } });
   await tx.replayCorrectionJob.updateMany({

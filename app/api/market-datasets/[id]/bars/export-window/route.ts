@@ -8,6 +8,8 @@ import { isValidDisplayInterval } from "@/lib/market-replay/types";
 import { AggregationNotReadyError } from "@/lib/market-replay/aggregation-storage";
 import { readCompleteWindow, readExportWindow, WindowVersionChangedError } from "@/lib/market-replay/export-window";
 import { WindowReadBudgetError, WindowSourceBudgetError } from "@/lib/market-replay/aggregation-reader";
+import { randomWindowEnd } from "@/lib/replay-sessions/random-window";
+import { replayErrorResponse } from "@/lib/replay-sessions/scope";
 
 const query = z.object({
   anchorSequence: z.coerce.number().int().min(0), endSequence: z.coerce.number().int().min(0),
@@ -22,6 +24,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const dataset = await prisma.marketDataset.findUnique({ where: { id } });
   if (!dataset || dataset.status !== "READY") return NextResponse.json({ error: copy.marketReplay.datasetNotFound }, { status: 404 });
   const q = parsed.data;
+  try {
+    if (q.endSequence > await randomWindowEnd(request, dataset)) return NextResponse.json({ error: copy.paperTrading.pdf.versionConflict }, { status: 409 });
+  } catch (error) { return replayErrorResponse(error); }
   if (dataset.dataVersion !== q.dataVersion || q.endSequence >= dataset.barCount)
     return NextResponse.json({ error: copy.paperTrading.pdf.versionConflict }, { status: 409 });
   const sourceSeconds = datasetSourceInterval(dataset);

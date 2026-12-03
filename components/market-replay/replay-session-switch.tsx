@@ -1,5 +1,6 @@
 "use client";
 
+import { replayModeLabelKey } from "@/lib/replay-sessions/types";
 import { useReplaySessionEntry } from "./replay-session-entry-guard";
 import { useCurrentUser } from "@/components/user-growth/user-context";
 import { useEffect, useState } from "react";
@@ -42,11 +43,11 @@ export function ReplaySessionSwitch({ beforeSwitch, disabled = false }: { before
   }
   const visibleSessions = [current, ...sessions.filter(session => session.id !== current.id && (!selectedUser.selectedId || session.userId === selectedUser.selectedId))];
   return <div className="flex min-w-0 flex-wrap items-center gap-2" aria-busy={busy}>
-    <Badge className={current.mode === "TRAINING" ? "border-blue-200 dark:border-link/40 bg-blue-50 dark:bg-info-background text-blue-700 dark:text-link" : undefined}>{current.mode === "TRAINING" ? copy.replaySessions.training : copy.replaySessions.liveReplay}</Badge>
+    <Badge className={current.mode === "TRAINING" ? "border-blue-200 dark:border-link/40 bg-blue-50 dark:bg-info-background text-blue-700 dark:text-link" : undefined}>{copy.replaySessions[replayModeLabelKey(current.mode)]}</Badge>
     <div className="border-l border-slate-200 dark:border-border pl-2">
       <Select value={current.id} disabled={busy || entry.busy || disabled} onValueChange={(id) => void navigate(id)}>
         <SelectTrigger aria-label={copy.replaySessions.switch} className="h-8 w-56 [&>span]:truncate [&>span]:whitespace-nowrap"><SelectValue /></SelectTrigger>
-        <SelectContent>{visibleSessions.map((session) => <SelectItem key={session.id} value={session.id}>{session.name} · {session.mode === "TRAINING" ? copy.replaySessions.training : copy.replaySessions.liveReplay}</SelectItem>)}</SelectContent>
+        <SelectContent>{visibleSessions.map((session) => <SelectItem key={session.id} value={session.id}>{session.name} · {copy.replaySessions[replayModeLabelKey(session.mode)]}</SelectItem>)}</SelectContent>
       </Select>
     </div>
     <Button size="sm" variant="ghost" onClick={() => void navigate()} disabled={busy || entry.busy || disabled}><List className="h-4 w-4" aria-hidden="true" />{copy.replaySessions.allSessions}</Button>

@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { Prisma, type AchievementFact } from "@prisma/client";
 import { z } from "zod";
 import { projectionRecordId } from "@/lib/replay-sessions/identity";
@@ -54,7 +55,11 @@ export async function legacyEvidence(tx: Prisma.TransactionClient, input: {
   return ids.map(({ id }) => byId.get(id)!);
 }
 
-export async function sourceProjectionId(tx: Prisma.TransactionClient, session: { id: string; accountCategory: string; activeProjectionId: string | null }, round: number) {
+export async function sourceProjectionId(tx: Prisma.TransactionClient, session: { id: string; mode?: string; accountCategory: string; activeProjectionId: string | null }, round: number) {
+  if (session.mode === "RANDOM_TRAINING") {
+    const found = await tx.randomTrainingRound.findUnique({ where: { replaySessionId_number: { replaySessionId: session.id, number: round } }, select: { projectionId: true } });
+    return found?.projectionId ?? null;
+  }
   if (session.accountCategory !== "PROP_PRACTICE") return round === 0 ? session.activeProjectionId : null;
   if (round < 1) return null;
   const match = await tx.propPracticeRound.findUnique({
@@ -69,7 +74,7 @@ export async function historicalExit(tx: Prisma.TransactionClient, fact: GrowthE
   const session = await tx.replaySession.findUnique({
     where: { id: scope.sessionId }, select: { id: true, userId: true, growthEligible: true, mode: true, accountCategory: true, activeProjectionId: true },
   });
-  if (!session || session.userId !== fact.userId || !session.growthEligible || session.mode !== "TRAINING") return ExitReason.UNKNOWN;
+  if (!session || session.userId !== fact.userId || !session.growthEligible || !isTrainingMode(session.mode)) return ExitReason.UNKNOWN;
   const projectionId = await sourceProjectionId(tx, session, scope.round);
   if (!projectionId) return ExitReason.UNKNOWN;
   // No legacy within-candle execution ordinal was persisted. Equal close times

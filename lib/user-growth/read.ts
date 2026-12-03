@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { Prisma, type UserGrowthFact } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { copy } from "@/lib/i18n";
@@ -60,7 +61,7 @@ export async function readGrowthRecords(userId: string, requestedPage = 1, snaps
 export async function readSessionGrowth(tx: Prisma.TransactionClient, sessionId: string): Promise<SessionGrowthView | null> {
   const session = await tx.replaySession.findUnique({ where: { id: sessionId }, select: { userId: true, mode: true, growthEligible: true, user: { select: { nickname: true, growth: true } } } });
   const growth = session?.user?.growth;
-  if (!session?.userId || !session.growthEligible || session.mode !== "TRAINING" || !growth) return null;
+  if (!session?.userId || !session.growthEligible || !isTrainingMode(session.mode) || !growth) return null;
   const current = growthRealm(growth.totalXp, growth.realm === "FOUNDATION");
   return { userId: session.userId, nickname: session.user!.nickname, totalXp: growth.totalXp, version: growth.version, realmLabel: realmLabel(current.realm, current.layer) };
 }

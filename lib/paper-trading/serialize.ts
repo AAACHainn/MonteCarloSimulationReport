@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { accountBalance } from "./account-funds";
 import { readSessionGrowth } from "@/lib/user-growth/read";
 import { parseEntryDiscipline, parseTrainingGate } from "./training-gate";
@@ -147,7 +148,7 @@ export function getPaperSessionSnapshot(datasetId: string, db: Prisma.Transactio
 export async function getPaperSessionSnapshot(datasetId: string, db: Prisma.TransactionClient = prisma,
   prepared?: PreparedPaperSnapshot): Promise<PaperSessionSnapshotUpdate | null> {
   const scope = getReplayScope();
-  if (scope?.mode === "TRAINING") {
+  if (scope && scope.randomRoundNumber === undefined && isTrainingMode(scope.mode)) {
     if (prepared && "trainingGate" in prepared) scope.trainingGate = prepared.trainingGate;
     else if (!scope.propRoundNumber) {
       const owner = await db.replaySession.findUniqueOrThrow({ where: { id: scope.id }, select: { trainingGate: true } });
@@ -157,7 +158,7 @@ export async function getPaperSessionSnapshot(datasetId: string, db: Prisma.Tran
   const storedSession = prepared ? prepared.session : await db.paperTradingSession.findFirst({ where: accountWhere(datasetId) });
   if (!storedSession) return null;
   const session = await ensurePaperTradeStats(storedSession as SessionRecord, db);
-  if (scope?.mode === "TRAINING" && !scope.propRoundNumber && !prepared?.trainingLotsHydrated) await hydrateTrainingLots(db, session.id);
+  if (scope && scope.randomRoundNumber === undefined && isTrainingMode(scope.mode) && !scope.propRoundNumber && !prepared?.trainingLotsHydrated) await hydrateTrainingLots(db, session.id);
   const includeHistory = prepared?.includeHistory !== false;
   const [activeOrders, recentOrders, recentFills, recentTrades, openLots, currentBar, journalEntryCount] = await Promise.all([
     db.paperOrder.findMany({ where: { sessionId: session.id, status: "PENDING" }, orderBy: [{ createdSequence: "asc" }, { createdAt: "asc" }] }),

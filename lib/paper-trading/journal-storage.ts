@@ -79,7 +79,7 @@ export async function persistPaperJournalState(
     for (let offset = 0; offset < entries.length; offset += 500) {
       const keys = entries.slice(offset, offset + 500).map((entry) => entry.id);
       const records = await tx.replayJournalEntry.findMany({
-        where: { journalSessionId, logicalKey: { in: keys } },
+        where: { journalSessionId, logicalKey: { in: keys }, ...(scope.mode === "RANDOM_TRAINING" ? { projectionId: scope.projectionId } : {}) },
         include: { tradeReasons: { select: { id: true } } }, orderBy: { createdAt: "asc" },
       });
       for (const record of records) if (record.logicalKey && (!known.has(record.logicalKey) || record.projectionId === head.activeProjectionId)) {

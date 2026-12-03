@@ -130,6 +130,7 @@ export function HistoricalReplayClient({
   const [cursorMode, setCursorMode] = useReplayCursorPreference();
   const fetch = useReplayFetch();
   const replaySession = useReplaySession();
+  const roundDrawingsFrozen = replaySession?.mode === "RANDOM_TRAINING";
   const layout = useReplayPaneLayout(false, "historical-replay-pane-layout-v1");
   const { activePane } = layout;
   const [paneToolbar, setPaneToolbar] = useState<HTMLDivElement | null>(null);
@@ -139,7 +140,7 @@ export function HistoricalReplayClient({
     if (control) paneControllers.current.set(pane, control);
     else paneControllers.current.delete(pane);
   }, []);
-  const paneReader = useMemo(createPaneReader, []);
+  const paneReader = useMemo(() => createPaneReader(fetch), [fetch]);
   const [layoutBusy, setLayoutBusy] = useState(false);
   const layoutTransition = useRef(false);
   const primaryViewportApi = useRef<ReplayViewportApi | null>(null);
@@ -219,7 +220,7 @@ export function HistoricalReplayClient({
     drawingWriteScope, chartVisibility.drawings, drawings, defaultTextStyle);
   const { open: openTextDrawing } = textDrawing;
   const { beforeExit: finishText, discard: discardText, requestSettings: requestTextSettings } = textDrawing;
-  const drawingCommandsDisabled = !chartVisibility.drawings || !drawingsLoaded || drawingBusy || measurementArmed || Boolean(textDrawing.editor)
+  const drawingCommandsDisabled = roundDrawingsFrozen || !chartVisibility.drawings || !drawingsLoaded || drawingBusy || measurementArmed || Boolean(textDrawing.editor)
     || Boolean(settingsDialog) || Boolean(drawingTool) || Boolean(rectangleStyleId) || Boolean(styleDrawingId) || Boolean(arrowStyleId);
   const drawingCommands = useDrawingCommands({ datasetId: dataset.id, scope: drawingWriteScope, active: activePane === 1,
     fetch, drawings, selectedDrawingId, setDrawings: drawingState.setDrawings, select: setSelectedDrawingId, disabled: drawingCommandsDisabled, editor: textDrawing.editor, chartApi: textDrawing.apiRef,
@@ -397,13 +398,13 @@ export function HistoricalReplayClient({
   };
 
   const armDrawing = useCallback(async (tool: DrawingTool) => {
-    if (!await finishText()) return;
+    if (roundDrawingsFrozen || !await finishText()) return;
     if (!drawingsLoaded || drawingBusy) return;
     setMeasurementArmed(false);
     setChartVisibility((current) => current.drawings ? current : { ...current, drawings: true });
     setDrawingTool(tool);
     setSelectedDrawingId(null);
-  }, [setChartVisibility, drawingsLoaded, drawingBusy, finishText]);
+  }, [setChartVisibility, drawingsLoaded, drawingBusy, finishText, roundDrawingsFrozen]);
 
   const changeChartVisibility = useCallback(async (next: ReplayChartVisibility) => {
     if (!next.drawings && !await finishText()) return;
@@ -817,7 +818,7 @@ export function HistoricalReplayClient({
         </div>
       </div>
       <div className="flex min-h-0 flex-1">
-        {activePane === 1 ? <ReplayDrawingToolbar cursorMode={cursorMode} onCursorChange={mode => { if (!drawingCommands.pending && !drawingCommands.pasteUnconfirmed) void selectCursor(mode); }} drawingTool={drawingTool} drawingDisabled={!drawingsLoaded || drawingBusy || drawingCommands.pending || drawingCommands.pasteUnconfirmed || layoutBusy}
+        {activePane === 1 ? <ReplayDrawingToolbar cursorMode={cursorMode} onCursorChange={mode => { if (!drawingCommands.pending && !drawingCommands.pasteUnconfirmed) void selectCursor(mode); }} drawingTool={drawingTool} drawingDisabled={roundDrawingsFrozen || !drawingsLoaded || drawingBusy || drawingCommands.pending || drawingCommands.pasteUnconfirmed || layoutBusy}
           history={drawingCommands} onArmDrawing={tool => void armDrawing(tool)} measurementArmed={measurementArmed}
           onToggleMeasurement={() => { if (!drawingCommands.pending && !drawingCommands.pasteUnconfirmed) { setDrawingTool(null); setMeasurementArmed(current => !current); } }}
           drawingObjectsOpen={drawingObjectsOpen} onToggleDrawingObjects={() => setDrawingObjectsOpen(current => !current)}
@@ -875,7 +876,7 @@ export function HistoricalReplayClient({
           }}
           drawings={visibleDrawings}
           drawingNudgePreviews={drawingCommands.nudgePreviews}
-          drawingEditingLocked={drawingCommands.nudging || layoutBusy}
+          drawingEditingLocked={roundDrawingsFrozen || drawingCommands.nudging || layoutBusy}
           selectedDrawingId={selectedDrawingId}
           onSelectedDrawingIdChange={setSelectedDrawingId}
           onCreateDrawing={createDrawing}
@@ -960,7 +961,7 @@ export function HistoricalReplayClient({
               cursorMode={cursorMode} onCursorChange={setCursorMode} controls={paneControls} toolbar={paneToolbar}
               register={registerPane} maximized={layout.maximized === pane} canMaximize={!layoutBusy && !windowLoading}
               onActivate={() => layout.setActive(pane)} onMaximize={() => togglePane(pane)} reader={paneReader}
-              blocked={layoutBusy || Boolean(settingsDialog || rectangleStyleId || arrowStyleId || styleDrawingId)}
+              blocked={roundDrawingsFrozen || layoutBusy || Boolean(settingsDialog || rectangleStyleId || arrowStyleId || styleDrawingId)}
               webFullscreen={webFullscreen} toggleWebFullscreen={() => setWebFullscreen(current => !current)}
               historical={{ start: session.startSequence, end: session.endSequence, primaryPeriod: displayIntervalSeconds,
                 focus: focus.sequence, focusRevision: focus.revision, prepared: focus.prepared, resetView: focus.resetView,

@@ -8,7 +8,8 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const baseline = "20261026170000_user_wallet_transfers";
 const pane = "20261120120000_market_drawing_pane";
 const achievements = "20261122120000_achievements";
-const pending = [pane, achievements];
+const randomTraining = "20261203120000_random_training";
+const pending = [pane, achievements, randomTraining];
 const migrations = localMigrations(root);
 const baselineMigrations = migrations.filter(({ name }) => name <= baseline);
 let db;
@@ -53,8 +54,8 @@ describe("upgrade planning for v1.0 databases", () => {
     applyBaselineMigrations(db, root);
     expect(identifyMigration(db, root).pending).toEqual([]);
     applyBaselineMigrations(db, root);
-    expect(db.prepare('SELECT pane, legacyLabel, legacyRank FROM "MarketDrawing"').get())
-      .toEqual({ pane: 1, legacyLabel: "original", legacyRank: 3 });
+    expect(db.prepare('SELECT pane, randomRoundId, legacyLabel, legacyRank FROM "MarketDrawing"').get())
+      .toEqual({ pane: 1, randomRoundId: null, legacyLabel: "original", legacyRank: 3 });
     expect(db.prepare('SELECT message FROM "sqliteLegacyNotes"').get().message).toBe("keep this");
     expect(db.prepare('SELECT * FROM "_replay_schema_migrations"').all()).toEqual(migrations.filter(({ name }) => pending.includes(name)));
     expect(db.prepare('SELECT id, lastAppliedSeq FROM "AchievementSyncState"').get()).toEqual({ id: 1, lastAppliedSeq: 0 });

@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { settleGrowth, sourceKey, type GrowthReceipt } from "@/lib/user-growth/settlement";
 import { reviewEarnsFirstCompletion } from "@/lib/user-growth/rules";
 import { sqliteWriteTransaction } from "@/lib/sqlite-write";
@@ -85,8 +86,12 @@ async function handlePATCH(request: Request, context: RouteContext) {
     saved = await sqliteWriteTransaction(prisma, async (tx) => {
       let growth: GrowthReceipt | null = null;
       const session = await tx.replaySession.findUnique({ where: { id: scope.id } });
-      const round = scope.accountCategory === "PROP_PRACTICE" && entry.projectionId ? await tx.propPracticeRound.findUnique({ where: { projectionId: entry.projectionId } }) : null;
-      if (!session || (session.activeProjectionId !== scope.projectionId && round?.replaySessionId !== scope.id)) throw new AiError("CONFLICT", copy.ai.conflict, 409);
+      const projectionId = entry.projectionId;
+      const round = !projectionId ? null
+        : scope.mode === "RANDOM_TRAINING" ? await tx.randomTrainingRound.findUnique({ where: { projectionId } })
+          : scope.accountCategory === "PROP_PRACTICE" ? await tx.propPracticeRound.findUnique({ where: { projectionId } }) : null;
+      const selectedRound = scope.mode !== "RANDOM_TRAINING" || (scope.randomRoundNumber === round?.number && scope.projectionId === projectionId);
+      if (!session || (session.activeProjectionId !== scope.projectionId && (!selectedRound || round?.replaySessionId !== scope.id))) throw new AiError("CONFLICT", copy.ai.conflict, 409);
       const before = parsed.data.review !== undefined ? await tx.replayJournalEntry.findUnique({ where: { id: entry.id } }) : null;
       // A response lost after a successful save may be retried with the old CAS baseline.
       // Only the exact persisted review with an existing reward and no other edits converges.
@@ -127,7 +132,7 @@ async function handlePATCH(request: Request, context: RouteContext) {
 
 async function handleDELETE(_request: Request, context: RouteContext) {
   await context.params;
-  const training = getReplayScope()!.mode === "TRAINING";
+  const training = isTrainingMode(getReplayScope()!.mode);
   return NextResponse.json({
     error: training ? copy.replaySessions.modeBlocked : copy.replaySessions.deleteNeedsCorrection,
     code: training ? "MODE_NOT_ALLOWED" : "CORRECTION_REQUIRED",

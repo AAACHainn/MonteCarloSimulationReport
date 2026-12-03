@@ -102,6 +102,10 @@ export function usePaperJournalTableController({ datasetId, scope }: {
 }) {
   const fetch = useReplayFetch();
   const replaySession = useReplaySession();
+  function entryApiUrl(entry: ReplayJournalEntryData) {
+    const url = replayJournalEntryApiHref(datasetId, entry.id);
+    return scope === "history" && entry.randomRoundNumber ? url + "?randomRound=" + entry.randomRoundNumber : url;
+  }
   const ai = useAiAssistant();
   const reviewAiSourcesRef = useRef<Record<string, string>>({});
   const router = useRouter();
@@ -140,9 +144,9 @@ export function usePaperJournalTableController({ datasetId, scope }: {
   useEffect(() => {
     if (!ai) return;
     ai.registerEditor((payload) => {
-      if (!replaySession || payload.replaySessionId !== replaySession.id || payload.projectionId !== replaySession.activeProjectionId) return false;
+      if (!replaySession || payload.replaySessionId !== replaySession.id) return false;
       const entry = items.find((e) => e.id === payload.entryId);
-      if (!entry) return false;
+      if (!entry || payload.projectionId !== (entry.replayProjectionId ?? replaySession.activeProjectionId)) return false;
       const current = reviewDialogEntryId === entry.id ? reviewDialogDraft : reviewDrafts[entry.id] ?? entry.review;
       if (current !== payload.originalDraft) return false;
       reviewAiSourcesRef.current[entry.id] = payload.sourceRunId;
@@ -453,7 +457,7 @@ export function usePaperJournalTableController({ datasetId, scope }: {
     setSavingSetupIds((current) => new Set(current).add(entry.id));
 
     try {
-      const response = await fetch(replayJournalEntryApiHref(datasetId, entry.id), {
+      const response = await fetch(entryApiUrl(entry), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ setupOptionId }),
@@ -493,7 +497,7 @@ export function usePaperJournalTableController({ datasetId, scope }: {
     setSavingTradeReasonIds((current) => new Set(current).add(entry.id));
 
     try {
-      const response = await fetch(replayJournalEntryApiHref(datasetId, entry.id), {
+      const response = await fetch(entryApiUrl(entry), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tradeReasonIds }),
@@ -534,10 +538,10 @@ export function usePaperJournalTableController({ datasetId, scope }: {
     setItems((current) => current.map((item) => item.id === entry.id ? { ...item, review } : item));
     setSavingReviewIds((current) => new Set(current).add(entry.id));
     try {
-      const response = await fetch(replayJournalEntryApiHref(datasetId, entry.id), {
+      const response = await fetch(entryApiUrl(entry), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ review, expectedReview: previousReview, expectedProjectionId: replaySession?.activeProjectionId, aiSourceRunId: reviewAiSourcesRef.current[entry.id] }),
+        body: JSON.stringify({ review, expectedReview: previousReview, expectedProjectionId: entry.replayProjectionId ?? replaySession?.activeProjectionId, aiSourceRunId: reviewAiSourcesRef.current[entry.id] }),
       });
       const data = await response.json() as ReplayJournalEntryData & { error?: string; growth?: { nickname: string; xp: number; awarded: boolean } };
       if (!response.ok) throw new Error(data.error ?? copy.paperTrading.reviewUpdateFailed);

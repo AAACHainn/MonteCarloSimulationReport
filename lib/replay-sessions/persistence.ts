@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import type { Prisma, PaperTradingSession } from "@prisma/client";
 import { getReplayScope, storageId } from "./scope";
 import { projectionRecordId } from "./identity";
@@ -29,7 +30,7 @@ export async function persistDerivedBatch(tx: Prisma.TransactionClient, account:
   const scope = getReplayScope();
   const owner = scope && batch.orders.some(order => !order.createdAt)
     ? await tx.replaySession.findUniqueOrThrow({ where: { id: scope.id }, select: { activeProjectionId: true } }) : null;
-  if (scope?.mode === "TRAINING" && batch.state.trainingGate
+  if (scope && isTrainingMode(scope.mode) && batch.state.trainingGate
     && JSON.stringify(batch.state.trainingGate) !== JSON.stringify(scope.trainingGate)) {
     await tx.replaySession.update({ where: { id: scope.id }, data: { trainingGate: JSON.stringify(batch.state.trainingGate) } });
   }
@@ -57,7 +58,7 @@ export async function persistDerivedBatch(tx: Prisma.TransactionClient, account:
   const updated = await tx.paperTradingSession.update({ where: { id: account.id }, data: {
     ...paperStateUpdate(batch.state), ...stats, tradeStatsVersion: 1, journalSessionId: journalId,
   } });
-  if (scope?.mode === "TRAINING" && scope.accountCategory !== "PROP_PRACTICE") {
+  if (scope && isTrainingMode(scope.mode) && scope.accountCategory !== "PROP_PRACTICE") {
     await observeTradingFunds(tx, account, batch.state, batch.fills);
   }
   if (scope && options.updateProjection !== false) await tx.replayProjection.update({ where: { id: scope.projectionId }, data: { currentSequence: batch.state.lastProcessedSequence } });

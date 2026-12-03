@@ -99,7 +99,7 @@ export async function readAchievementDetail(userId: string, key: AchievementKey)
       let stored: z.infer<typeof sourceSchema> = {};
       try { stored = sourceSchema.parse(JSON.parse(fact.sourceSummary)); } catch { /* Older summaries may omit fields. */ }
       const session = await tx.replaySession.findUnique({
-        where: { id: fact.sessionId }, select: { id: true, userId: true, datasetId: true, accountCategory: true, activeProjectionId: true },
+        where: { id: fact.sessionId }, select: { id: true, userId: true, datasetId: true, mode: true, accountCategory: true, activeProjectionId: true },
       });
       const identity = scopeIdentity(fact);
       let href: string | null = null;

@@ -1,4 +1,5 @@
 "use client";
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { useWebFullscreen } from "./use-web-fullscreen";
 import { useArrowPreferences } from "./use-arrow-preferences";
 import { useAbcdPreferences } from "./use-abcd-preferences";
@@ -140,7 +141,7 @@ export function useReplayCore({ dataset: initialDataset, initialJournalFocus = n
   const gateSeenRef = useRef<number | null>(null);
   useEffect(() => () => { checkResolverRef.current?.("CANCELLED"); }, []);
   useEffect(() => {
-    if (replaySession?.mode !== "TRAINING") return;
+    if (!isTrainingMode(replaySession?.mode)) return;
     const controller = new AbortController();
     void fetch(`/api/replay-sessions/${replaySession.id}/training-gate`, { signal: controller.signal }).then(async (response) => {
       if (response.ok) { const data = await response.json(); if (!controller.signal.aborted) setGateSettings(data.gate); }

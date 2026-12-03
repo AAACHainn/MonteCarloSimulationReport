@@ -1,5 +1,5 @@
 import { withReplaySessionRoute } from '@/lib/replay-sessions/scope';
-import { accountWhere, entryProjectionWhere } from '@/lib/replay-sessions/scope';
+import { accountWhere, entryProjectionWhere, getReplayScope } from '@/lib/replay-sessions/scope';
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { copy } from "@/lib/i18n";
@@ -17,8 +17,12 @@ async function handleGET(request: Request, context: RouteContext) {
   const take = Math.min(100, Math.max(1, Number(url.searchParams.get("take") ?? 50)));
   const cursor = url.searchParams.get("cursor");
   if (type === "journal-stats") {
+    const scope = getReplayScope();
+    const projectionWhere = scope?.mode === "RANDOM_TRAINING" && !scope.randomRoundNumber
+      ? { projection: { randomRound: { is: { replaySessionId: scope.id } } } }
+      : entryProjectionWhere();
     const entries = session.journalSessionId ? await prisma.replayJournalEntry.findMany({
-      where: { journalSessionId: session.journalSessionId, ...entryProjectionWhere() },
+      where: { journalSessionId: session.journalSessionId, ...projectionWhere },
       orderBy: [{ accountNo: "asc" }, { id: "asc" }],
       select: { gainLoss: true, priceTickSize: true, quantity: true },
     }) : [];

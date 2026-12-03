@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { accountBalance } from "@/lib/paper-trading/account-funds";
 import type { Prisma } from "@prisma/client";
 import { copy } from "@/lib/i18n";
@@ -18,7 +19,7 @@ export function moneyValue(value: bigint): number {
   return Number(value) / 100;
 }
 export type WalletOwner = { id: string; name: string; mode: string; userId: string | null };
-export function walletManaged(owner: Pick<WalletOwner, "mode" | "userId">) { return owner.mode === "TRAINING" && !!owner.userId; }
+export function walletManaged(owner: Pick<WalletOwner, "mode" | "userId">) { return isTrainingMode(owner.mode) && !!owner.userId; }
 export async function initializeWallet(tx: Prisma.TransactionClient, userId: string) {
   const existing = await tx.userWallet.findUnique({ where: { userId } });
   if (existing) return existing;

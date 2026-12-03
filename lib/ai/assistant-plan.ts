@@ -45,7 +45,10 @@ export async function prepareAssistant(input: z.infer<typeof assistantPlanReques
   const pointer = pinned ? { replaySessionId: pinned.replaySessionId, projectionId: pinned.projectionId,
     entryId: pinned.selectedEntryId, templateId: pinned.template?.id, draft: pinned.originalDraft, depth: pinned.depth,
     chartPreferences: pinned.chartPreferences, chartWindow: pinned.chartWindow } : input.page;
-  const session = pointer ? await prisma.replaySession.findUnique({ where: { id: pointer.replaySessionId }, include: { dataset: true, activeProjection: true, progress: true } }) : null;
+  const owner = pointer ? await prisma.replaySession.findUnique({ where: { id: pointer.replaySessionId }, include: { dataset: true, activeProjection: true, progress: true } }) : null;
+  const round = owner?.mode === "RANDOM_TRAINING" && pointer?.entryId && owner.activeProjectionId !== pointer.projectionId
+    ? await prisma.randomTrainingRound.findFirst({ where: { replaySessionId: owner.id, projectionId: pointer.projectionId }, include: { projection: true } }) : null;
+  const session = owner && round ? { ...owner, activeProjection: round.projection, activeProjectionId: round.projectionId } : owner;
   if (pointer && (!session?.activeProjection || session.activeProjectionId !== pointer.projectionId || session.pendingCorrectionId)) throw new AiError("CONTEXT_CONFLICT", copy.ai.conflict, 409);
   const selected = pointer?.entryId ? await prisma.replayJournalEntry.findFirst({ where: { id: pointer.entryId, projectionId: pointer.projectionId,
     closedSequence: { lte: session!.activeProjection!.currentSequence } }, select: { id: true, accountNo: true } }) : null;

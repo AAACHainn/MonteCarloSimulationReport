@@ -13,9 +13,34 @@ function descriptor(bars: AggregatedMarketBarData[], entries: ReplayJournalEntry
   return { fromSequence: bars[0].firstSequence, toSequence: bars.at(-1)!.lastSequence, count: bars.length, entryIds: entries.map((e) => e.id), beforeCount, afterCount, part: 1, parts: 1 };
 }
 
-/** Retain only a bounded working window and small page descriptors, never a full series. */
-export async function planPdfCharts(entries: ReplayJournalEntryData[], read: PdfWindowReader, onPage: (count: number) => void = () => {}) {
+export function planPdfCharts(entries: ReplayJournalEntryData[], read: PdfWindowReader, onPage: (count: number) => void = () => {}) {
   const ordered = [...entries].sort((a, b) => a.openedSequence - b.openedSequence || a.no - b.no);
+  return planOrderedPdfCharts(ordered, read, onPage);
+}
+
+/** Random training follows practice order, with independent chart windows for each round. */
+export async function planPdfExportCharts(entries: ReplayJournalEntryData[], readFor: (entry: ReplayJournalEntryData) => PdfWindowReader,
+  onPage: (count: number) => void = () => {}) {
+  const rounds = new Map<number, ReplayJournalEntryData[]>();
+  for (const entry of entries) {
+    const round = entry.randomRoundNumber ?? 0;
+    const group = rounds.get(round);
+    if (group) group.push(entry);
+    else rounds.set(round, [entry]);
+  }
+  const pages: PdfChartPage[] = [];
+  for (const [round, group] of [...rounds].sort(([a], [b]) => a - b)) {
+    const read = readFor(group[0]);
+    const report = (count: number) => onPage(pages.length + count);
+    const planned = round === 0 ? await planPdfCharts(group, read, report)
+      : await planOrderedPdfCharts(group.sort((a, b) => a.no - b.no), read, report);
+    for (const page of planned) pages.push(page);
+  }
+  return pages;
+}
+
+/** Retain only a bounded working window and small page descriptors, never a full series. */
+async function planOrderedPdfCharts(ordered: ReplayJournalEntryData[], read: PdfWindowReader, onPage: (count: number) => void) {
   const pages: PdfChartPage[] = [];
   for (let i = 0; i < ordered.length;) {
     const entry = ordered[i];

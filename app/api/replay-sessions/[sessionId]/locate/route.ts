@@ -6,9 +6,16 @@ import { copy } from "@/lib/i18n";
 export async function GET(request: Request, context: { params: Promise<{ sessionId: string }> }) {
   try {
     const scope = await loadReplayScope((await context.params).sessionId);
-    const progress = await prisma.replayProgress.findUnique({ where: { replaySessionId: scope.id } });
+    const random = scope.mode === "RANDOM_TRAINING";
+    if (random && request.headers.get("X-Replay-Projection") !== scope.projectionId) {
+      throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
+    }
+    const progress = await prisma.replayProgress.findUnique({ where: {
+      replaySessionId: scope.id, ...(random ? { replaySession: { activeProjectionId: scope.projectionId } } : {}),
+    } });
+    if (random && !progress) throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
     if (!progress) throw new ReplaySessionError("SESSION_NOT_FOUND", 404, copy.replaySessions.missing);
-    const minSequence = progress.startSequence - 1;
+    const minSequence = random ? 0 : progress.startSequence - 1;
     const params = new URL(request.url).searchParams;
     const forward = params.get("direction") === "FORWARD";
     if (forward && scope.mode !== "LIVE_REPLAY") throw new ReplaySessionError("MODE_NOT_ALLOWED", 403, copy.replaySessions.modeBlocked);

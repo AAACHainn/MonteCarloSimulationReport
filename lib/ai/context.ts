@@ -69,8 +69,12 @@ export async function createContext(input: z.input<typeof contextRequestSchema>)
   if (input.draft !== undefined && Array.from(input.draft).length > 2000) throw new AiError("DRAFT_TOO_LONG", copy.ai.draftTooLong);
   await ensureAiStorage();
   const fixed = await prisma.$transaction(async (tx) => {
-    const session = await tx.replaySession.findUnique({ where: { id: input.replaySessionId }, include: { dataset: true, activeProjection: true, progress: true } });
-    if (!session?.activeProjection || session.activeProjectionId !== input.projectionId || session.pendingCorrectionId)
+    const owner = await tx.replaySession.findUnique({ where: { id: input.replaySessionId }, include: { dataset: true, activeProjection: true, progress: true } });
+    const selectedRound = owner?.mode === "RANDOM_TRAINING" && input.entryId && !input.includeCurrentChart && owner.activeProjectionId !== input.projectionId
+      ? await tx.randomTrainingRound.findFirst({ where: { replaySessionId: owner.id, projectionId: input.projectionId }, include: { projection: true } }) : null;
+    const session = owner && selectedRound ? { ...owner, activeProjection: selectedRound.projection, activeProjectionId: selectedRound.projectionId } : owner;
+    if (!session?.activeProjection || session.activeProjectionId !== input.projectionId || session.pendingCorrectionId
+      || (session.mode === "RANDOM_TRAINING" && session.activeProjection.historyVersion !== session.dataset.historyVersion))
       throw new AiError("CONTEXT_CONFLICT", copy.ai.conflict, 409);
     const where = { projectionId: session.activeProjectionId, closedSequence: { lte: session.activeProjection.currentSequence } };
     const count = await tx.replayJournalEntry.count({ where });
@@ -86,7 +90,8 @@ export async function createContext(input: z.input<typeof contextRequestSchema>)
     const trades = await tx.paperTrade.findMany({ where: { session: { projectionId: session.activeProjectionId }, openedSequence: { lte: session.activeProjection.currentSequence } }, orderBy: [{ closedSequence: "asc" }, { id: "asc" }], take: 10001, select: { id: true, closedSequence: true, grossPnl: true, fees: true, plannedRisk: true, status: true } });
     if (trades.length > 10000) throw new AiError("SCOPE_LIMIT", copy.ai.tooLarge);
     const account = await tx.paperTradingSession.findUnique({ where: { projectionId: session.activeProjectionId }, select: { currency: true } });
-    const origins = await tx.aiReviewRevision.findMany({ where: { replaySessionId: session.id }, orderBy: { createdAt: "desc" }, take: 10000 });
+    const origins = await tx.aiReviewRevision.findMany({ where: { replaySessionId: session.id,
+      ...(session.mode === "RANDOM_TRAINING" ? { projectionId: session.activeProjectionId } : {}) }, orderBy: { createdAt: "desc" }, take: 10000 });
     const cutoff = await tx.marketBar.findUnique({ where: { datasetId_sequence: { datasetId: session.datasetId, sequence: session.activeProjection.currentSequence } }, select: { timestamp: true } });
     const endSequence = input.entryId ? entries[0].closedSequence : session.activeProjection.currentSequence;
     const cycleKeys = [...new Set(entries.flatMap((e) => e.cycleKey ? [e.cycleKey] : []))];
@@ -223,7 +228,7 @@ export async function createContext(input: z.input<typeof contextRequestSchema>)
     }
   }
   const current = await prisma.replaySession.findUnique({ where: { id: fixed.session.id }, include: { dataset: { select: { historyVersion: true, dataVersion: true } } } });
-  if (!current || current.activeProjectionId !== input.projectionId || current.dataset.historyVersion !== dataset.historyVersion || current.dataset.dataVersion !== dataset.dataVersion)
+  if (!current || !(await contextProjectionIsValid(current, input.projectionId, input.entryId)) || current.dataset.historyVersion !== dataset.historyVersion || current.dataset.dataVersion !== dataset.dataVersion)
     throw new AiError("CONTEXT_CONFLICT", copy.ai.conflict, 409);
   const value: ContextValue = {
     rendererVersion: CURRENT_CHART_RENDERER_VERSION,
@@ -253,8 +258,15 @@ export async function readContext(id: string): Promise<ContextValue> {
 }
 export async function checkCurrentContext(value: ContextValue) {
   const session = await prisma.replaySession.findUnique({ where: { id: value.replaySessionId }, include: { dataset: { select: { historyVersion: true } } } });
-  if (!session || session.activeProjectionId !== value.projectionId || session.pendingCorrectionId || session.dataset.historyVersion !== value.historyVersion)
+  if (!session || !(await contextProjectionIsValid(session, value.projectionId, value.selectedEntryId)) || session.pendingCorrectionId || session.dataset.historyVersion !== value.historyVersion)
     throw new AiError("CONTEXT_CONFLICT", copy.ai.conflict, 409);
+}
+async function contextProjectionIsValid(owner: { id: string; mode: string; activeProjectionId: string | null }, projectionId: string, entryId?: string) {
+  if (owner.activeProjectionId === projectionId) return true;
+  if (owner.mode !== "RANDOM_TRAINING" || !entryId) return false;
+  return Boolean(await prisma.randomTrainingRound.findFirst({ where: {
+    replaySessionId: owner.id, projectionId, projection: { entries: { some: { id: entryId } } },
+  }, select: { id: true } }));
 }
 export async function isContextStale(value: ContextValue) {
   try { await checkCurrentContext(value); } catch { return true; }

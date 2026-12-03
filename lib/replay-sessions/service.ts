@@ -17,15 +17,18 @@ import { assertUserExists, inheritSessionOwnership, newSessionOwnership, type Se
 
 import { chargePropPurchase, fundStandardAccount, settleStandardAccount } from "@/lib/user-wallet/service";
 import { settleSessionDeletion, type DeleteSettlement } from "@/lib/user-wallet/session";
+import { replaySessionModes } from "./types";
+import { selectRandomTrainingStart } from "./random-training";
 
 export const createReplaySessionSchema = replayStartSchema.extend({
   name: z.string().trim().min(1).max(100),
-  mode: z.enum(["TRAINING", "LIVE_REPLAY"]),
+  mode: z.enum(replaySessionModes),
+  timestamp: replayStartSchema.shape.timestamp.optional(),
   accountCategory: z.enum(["STANDARD", "PROP_PRACTICE"]).optional(),
   propTemplateVersionId: z.string().min(1).optional(),
   propAccountConfig: paperSessionSchema.omit({ initialCapital: true }).optional(),
   userId: z.string().min(1).max(128).nullable().optional(),
-});
+}).refine(value => value.mode === "RANDOM_TRAINING" || value.timestamp !== undefined);
 export type CreateReplaySessionInput = z.infer<typeof createReplaySessionSchema>;
 
 export const deleteReplaySessionSchema = z.object({ expectedVersion: z.number().int().positive(), settlement: z.object({ kind: z.enum(["WITHDRAW", "PAYOUT", "FORFEIT"]), amount: z.number().finite().nonnegative(), requestId: z.string().min(1).max(128) }).strict().optional() }).strict();
@@ -44,11 +47,13 @@ export async function createSessionInTransaction(tx: Prisma.TransactionClient, d
   if (!resolveDisplaySession(dataset, input.displaySession)) {
     throw new ReplaySessionError("INVALID_DISPLAY_SESSION", 400, copy.marketReplay.unsupportedDisplaySession);
   }
-  const first = await tx.marketBar.findFirst({
-    where: { datasetId, timestamp: { gte: new Date(input.timestamp) } }, orderBy: { sequence: "asc" }, select: { sequence: true, timestamp: true },
-  });
-  if (!first) throw new ReplaySessionError("INVALID_START", 400, copy.marketReplay.invalidStart);
   const isProp = input.accountCategory === "PROP_PRACTICE";
+  if (isProp && input.mode !== "TRAINING") throw new ReplaySessionError("INVALID_PROP", 400, copy.propPractice.trainingOnly);
+  const randomStart = input.mode === "RANDOM_TRAINING" ? await selectRandomTrainingStart(tx, dataset, input.displaySession) : null;
+  const first = randomStart ?? (input.timestamp ? await tx.marketBar.findFirst({
+    where: { datasetId, timestamp: { gte: new Date(input.timestamp) } }, orderBy: { sequence: "asc" }, select: { sequence: true },
+  }) : null);
+  if (!first) throw new ReplaySessionError("INVALID_START", 400, copy.marketReplay.invalidStart);
   const ownership = inheritedOwnership ?? newSessionOwnership(input.userId, input.mode);
   await assertUserExists(tx, ownership.userId);
   const session = await tx.replaySession.create({ data: { datasetId, name: input.name, mode: input.mode, accountCategory: isProp ? "PROP_PRACTICE" : "STANDARD", ...ownership } });
@@ -57,6 +62,10 @@ export async function createSessionInTransaction(tx: Prisma.TransactionClient, d
     currentSequence: first.sequence - 1,
   } });
   await tx.replaySession.update({ where: { id: session.id }, data: { activeProjectionId: projection.id } });
+  if (randomStart) await tx.randomTrainingRound.create({ data: {
+    replaySessionId: session.id, projectionId: projection.id, number: 1,
+    startSequence: randomStart.sequence, tradingDay: randomStart.tradingDay,
+  } });
   const progress = await tx.replayProgress.create({ data: {
     datasetId, replaySessionId: session.id, startSequence: first.sequence, currentSequence: first.sequence - 1,
     playbackRate: input.playbackRate, displayIntervalSeconds: input.displayIntervalSeconds, displaySession: input.displaySession,
@@ -135,6 +144,10 @@ export async function archiveReplaySession(tx: Prisma.TransactionClient) {
       await tx.propPracticeEvent.create({ data: { replaySessionId: scope.id, roundNumber: row.roundNumber, type: "STOPPED", evidence: JSON.stringify(state) } });
     }
   }
+  if (scope.mode === "RANDOM_TRAINING") {
+    const projection = await tx.replayProjection.findUniqueOrThrow({ where: { id: scope.projectionId }, select: { currentSequence: true } });
+    await tx.randomTrainingRound.update({ where: { projectionId: scope.projectionId }, data: { endSequence: projection.currentSequence } });
+  }
   await tx.replaySession.update({ where: { id: scope.id }, data: { status: "ARCHIVED", version: { increment: 1 } } });
   await tx.replayJournalSession.updateMany({ where: { replaySessionId: scope.id }, data: { archivedAt: new Date() } });
 }
@@ -157,6 +170,7 @@ export async function deleteReplaySession(tx: Prisma.TransactionClient, expected
 export async function restartReplaySession(input?: CreateReplaySessionInput) {
   const scope = getReplayScope();
   if (!scope) throw new ReplaySessionError("SESSION_REQUIRED", 409, copy.replaySessions.required);
+  if (scope.mode === "RANDOM_TRAINING") throw new ReplaySessionError("MODE_NOT_ALLOWED", 403, copy.replaySessions.modeBlocked);
   return sqliteWriteTransaction(prisma, async (tx) => {
     await assertReplayWritable(tx, false);
     const existing = await tx.replaySession.findUniqueOrThrow({ where: { id: scope.id }, include: { progress: true } });

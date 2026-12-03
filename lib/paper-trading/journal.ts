@@ -183,6 +183,9 @@ export function closeLotsFifo(
 
 export function serializeReplayJournalEntry(entry: {
   propRoundNumber?: number;
+  randomRoundNumber?: number;
+  replayProjectionId?: string;
+  roundEndSequence?: number;
   id: string; no: number; accountNo: number; journalSessionId: string; direction: string; quantity: number;
   cycleKey?: string | null;
   openedSequence: number; openedAt: Date; closedSequence: number; closedAt: Date;
@@ -202,6 +205,7 @@ export function serializeReplayJournalEntry(entry: {
   return {
     id: entry.id, no: entry.accountNo, globalNo: entry.no, journalSessionId: entry.journalSessionId,
     ...(entry.propRoundNumber ? { propRoundNumber: entry.propRoundNumber } : {}),
+    ...(entry.randomRoundNumber ? { randomRoundNumber: entry.randomRoundNumber, replayProjectionId: entry.replayProjectionId, roundEndSequence: entry.roundEndSequence } : {}),
     cycleKey: entry.cycleKey ?? null,
     discipline: parseEntryDiscipline(entry.discipline),
     setupOptionId: entry.setupOptionId ?? null,

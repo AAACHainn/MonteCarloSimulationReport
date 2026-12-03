@@ -31,12 +31,26 @@ const invalid = () => new ReplaySessionError("INVALID_VOLUME_PROFILE", 400, copy
 const version = (dataset: MarketDataset) => [dataset.dataVersion, dataset.historyVersion, dataset.priceTickSize, datasetSourceInterval(dataset)];
 
 export async function serverRevealBound(dataset: MarketDataset, scope: NonNullable<ReturnType<typeof getReplayScope>>) {
+  if (scope.mode === "RANDOM_TRAINING") {
+    const round = scope.randomRoundNumber;
+    const projection = await prisma.replayProjection.findFirst({
+      where: {
+        id: scope.projectionId, replaySessionId: scope.id, historyVersion: dataset.historyVersion,
+        replaySession: { datasetId: dataset.id },
+        ...(round === undefined ? { activeFor: { is: { id: scope.id } } }
+          : { randomRound: { is: { replaySessionId: scope.id, number: round } } }),
+      },
+      select: { currentSequence: true },
+    });
+    if (!projection) throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
+    // Both live commits and round closure save the cursor on this projection.
+    return Math.min(dataset.barCount - 1, projection.currentSequence);
+  }
   const [session, projection, round, progress] = await Promise.all([
     loadReplayScope(scope.id, dataset.id),
     prisma.replayProjection.findUnique({ where: { id: scope.projectionId },
       select: { replaySessionId: true, currentSequence: true, historyVersion: true } }),
-    prisma.propPracticeRound.findUnique({ where: { projectionId: scope.projectionId },
-      select: { number: true, endSequence: true } }),
+    prisma.propPracticeRound.findUnique({ where: { projectionId: scope.projectionId }, select: { number: true, endSequence: true } }),
     prisma.replayProgress.findUnique({ where: { replaySessionId: scope.id }, select: { currentSequence: true } }),
   ]);
   const activeProjection = session.projectionId === scope.projectionId;
@@ -130,7 +144,7 @@ async function profileRead(key: string, calculate: () => Promise<ProfileRead>) {
 export async function getVolumeProfile(datasetId: string, projectionHeader: string | null, displaySession: DisplaySession,
   revealedSequence: number, input: ProfileRequest, rows: number) {
   const scope = getReplayScope();
-  if (!scope || scope.projectionId !== projectionHeader || scope.propRoundNumber === 0) {
+  if (!scope || scope.projectionId !== projectionHeader || scope.propRoundNumber === 0 || scope.randomRoundNumber === 0) {
     throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
   }
   const dataset = await prisma.marketDataset.findUnique({ where: { id: datasetId } });

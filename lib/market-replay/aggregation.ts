@@ -48,14 +48,21 @@ function shiftCalendarDate(date: { year: number; month: number; day: number }, d
 
 type CalendarDate = { year: number; month: number; day: number };
 
-function tradingDateAt(timestampMs: number, session: TradingSessionConfig) {
+export function tradingDateAt(timestampMs: number, session: TradingSessionConfig) {
   const parts = localParts(timestampMs, session.timezone);
   return shiftCalendarDate(parts, session.mode === "OVERNIGHT_SESSION"
     && parts.hour * 60 + parts.minute >= session.openMinute! ? 1 : 0);
 }
 
 /** Shared by aggregation, adjacent buckets and the drawing calendar. */
-function tradingSessionBounds(tradingDate: CalendarDate, session: TradingSessionConfig) {
+export function tradingSessionBounds(tradingDate: CalendarDate, session: TradingSessionConfig) {
+  if (session.mode === "TWENTY_FOUR_SEVEN") {
+    const { year, month, day } = tradingDate;
+    return {
+      start: new TZDate(year, month - 1, day, 0, 0, 0, session.timezone).getTime(),
+      end: new TZDate(year, month - 1, day + 1, 0, 0, 0, session.timezone).getTime(),
+    };
+  }
   if (session.openMinute === null || session.closeMinute === null
     || (session.mode === "DAILY_SESSION" && session.openMinute >= session.closeMinute)) return null;
   const date = shiftCalendarDate(tradingDate, 0);

@@ -55,7 +55,7 @@ function volumeProfileRecordVisible(record: ProfileRecord | undefined, through: 
 export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore>, props: ReplayChartProps) {
   const { replaySession, hiddenAfter, visibleBars, chartRef, displaySession, barCountSession, volumeProfilePrimitiveRef } = core;
   const { volumeProfile, volumeProfileRevealEnd, currentSourceSequence, priceTickSize, datasetId } = props;
-  const sessionId = replaySession?.id, projectionId = replaySession?.activeProjectionId, propRoundNumber = replaySession?.propRoundNumber;
+  const sessionId = replaySession?.id, projectionId = replaySession?.activeProjectionId, propRoundNumber = replaySession?.propRoundNumber, randomRoundNumber = replaySession?.randomRoundNumber;
   const appearance = useAppearance();
   const theme = resolveChartTheme(appearance.mode);
   const revealed = Math.min(volumeProfileRevealEnd ?? Infinity, currentSourceSequence ?? volumeProfileRevealEnd ?? -1,
@@ -123,7 +123,7 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
   }, [enabled, props.drawings, props.selectedDrawingId, revealed, sessionTasks, view]);
 
   const scope = JSON.stringify([datasetId, props.volumeProfileVersion, priceTickSize,
-    displaySession, sessionId, projectionId, propRoundNumber]);
+    displaySession, sessionId, projectionId, propRoundNumber, randomRoundNumber]);
   const [records, setRecords] = useState<Record<string, ProfileRecord>>({});
   const [retry, setRetry] = useState(0);
   const owned = useRef(new Set<string>()).current;
@@ -157,6 +157,7 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
         const query = new URLSearchParams({ displaySession, replaySessionId: sessionId,
           revealedSequence: String(through), rows: String(task.style.rows) });
         if (propRoundNumber !== undefined) query.set("propRound", String(propRoundNumber));
+        if (randomRoundNumber !== undefined) query.set("randomRound", String(randomRoundNumber));
         Object.entries(task.request).forEach(([name, value]) => query.set(name, String(value)));
         const pending = readProfile(`/api/market-datasets/${encodeURIComponent(datasetId)}/bars/volume-profile?${query}`,
           projectionId, JSON.stringify([base, through]));
@@ -184,7 +185,7 @@ export function useVolumeProfileChart(core: ReturnType<typeof useReplayChartCore
     const initial = window.setTimeout(refresh, 120);
     const timer = window.setInterval(refresh, REFRESH_MS);
     return () => { active = false; window.clearTimeout(initial); window.clearInterval(timer); };
-  }, [datasetId, displaySession, hasTasks, owned, projectionId, propRoundNumber, retry, scope, sessionId]);
+  }, [datasetId, displaySession, hasTasks, owned, projectionId, propRoundNumber, randomRoundNumber, retry, scope, sessionId]);
 
   const { graphics, error, fixedOutsideRth } = useMemo(() => {
     const graphics = [];

@@ -26,7 +26,7 @@ export const journalColumns: { id: JournalColumnId; label: string; text: boolean
   { id: "review", label: copy.paperTrading.review, text: true, defaultWidth: 288 },
 ];
 
-export function journalColumnsForContext(scope: "current" | "history", mode?: "TRAINING" | "LIVE_REPLAY") {
+export function journalColumnsForContext(scope: "current" | "history", mode?: import("@/lib/replay-sessions/types").ReplaySessionMode) {
   return journalColumns.filter((column) => (column.id !== "review" || scope === "history")
     && (column.id !== "checklistUsed" || (scope === "history" && mode !== "LIVE_REPLAY")));
 }

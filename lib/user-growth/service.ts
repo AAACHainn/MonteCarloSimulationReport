@@ -34,7 +34,7 @@ export async function sessionPage(params: URLSearchParams, fixedUserId?: string)
   const mode = params.get("mode");
   const where: Prisma.ReplaySessionWhereInput = {
     ...(fixedUserId ? { userId: fixedUserId } : params.get("userId") ? { userId: params.get("userId")! } : {}),
-    ...(search ? { name: { contains: search } } : {}), ...(mode === "training" ? { mode: "TRAINING" } : mode === "replay" ? { mode: "LIVE_REPLAY" } : {}),
+    ...(search ? { name: { contains: search } } : {}), ...(mode === "training" ? { mode: { in: ["TRAINING", "RANDOM_TRAINING"] } } : mode === "replay" ? { mode: "LIVE_REPLAY" } : {}),
   };
   return prisma.$transaction(async tx => {
     const total = await tx.replaySession.count({ where });
@@ -42,8 +42,9 @@ export async function sessionPage(params: URLSearchParams, fixedUserId?: string)
     const rows = await tx.replaySession.findMany({ where, skip: (activePage - 1) * 20, take: 20, orderBy: [{ createdAt: "desc" }, { id: "desc" }], include: {
       dataset: { select: { name: true, symbol: true } }, activeProjection: { select: { _count: { select: { entries: true } } } },
       propAccount: { select: { rounds: { select: { projection: { select: { _count: { select: { entries: true } } } } } } } },
+      randomRounds: { select: { projection: { select: { _count: { select: { entries: true } } } } } },
     } });
-    const items: ProfileSession[] = rows.map(row => ({ id: row.id, datasetId: row.datasetId, name: row.name, market: `${row.dataset.name} · ${row.dataset.symbol}`, mode: row.mode === "TRAINING" ? "training" : "replay", account: row.accountCategory === "PROP_PRACTICE" ? "prop" : "default", trades: row.propAccount ? row.propAccount.rounds.reduce((n, round) => n + round.projection._count.entries, 0) : row.activeProjection?._count.entries ?? 0,
+    const items: ProfileSession[] = rows.map(row => ({ id: row.id, datasetId: row.datasetId, name: row.name, market: `${row.dataset.name} · ${row.dataset.symbol}`, mode: row.mode === "RANDOM_TRAINING" ? "random" : row.mode === "TRAINING" ? "training" : "replay", account: row.accountCategory === "PROP_PRACTICE" ? "prop" : "default", trades: row.mode === "RANDOM_TRAINING" ? row.randomRounds.reduce((n, round) => n + round.projection._count.entries, 0) : row.propAccount ? row.propAccount.rounds.reduce((n, round) => n + round.projection._count.entries, 0) : row.activeProjection?._count.entries ?? 0,
       created: row.createdAt.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }), eligibility: !row.userId ? "unassigned" : row.growthEligible ? "growth" : "replay" }));
     return { items, page: activePage, pageSize: 20, total };
   });

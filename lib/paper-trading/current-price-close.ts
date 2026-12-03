@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import type { PaperTradingSession, Prisma } from "@prisma/client";
 import type { MarketBarData } from "@/lib/market-replay/types";
 import { persistDerivedBatch } from "@/lib/replay-sessions/persistence";
@@ -27,7 +28,7 @@ export async function executeCurrentPriceCloseResult(
   forcedExit = false,
 ) {
   account = await ensurePaperTradeStats(account, tx) as PaperTradingSession;
-  if (getReplayScope()?.mode === "TRAINING") await hydrateTrainingLots(tx, account.id);
+  if (isTrainingMode(getReplayScope()?.mode)) await hydrateTrainingLots(tx, account.id);
   const [orders, lots] = await Promise.all([
     tx.paperOrder.findMany({ where: { sessionId: account.id, status: "PENDING" } }),
     tx.paperPositionLot.findMany({ where: { sessionId: account.id }, orderBy: [{ openedSequence: "asc" }, { createdAt: "asc" }] }),

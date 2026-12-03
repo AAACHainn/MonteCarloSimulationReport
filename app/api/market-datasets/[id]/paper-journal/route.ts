@@ -67,7 +67,7 @@ async function handleGET(request: Request, context: RouteContext) {
     return NextResponse.json({ error: copy.paperTrading.journalFilterInvalid }, { status: 400 });
   }
 
-  if (url.searchParams.get("view") === "calendar") {
+  if (url.searchParams.get("view") === "calendar" && getReplayScope()?.mode !== "RANDOM_TRAINING") {
     const month = url.searchParams.get("month");
     if (month !== null && !parseJournalDate(month + "-01")) {
       return NextResponse.json({ error: copy.paperTrading.journalCalendar.invalidMonth }, { status: 400 });

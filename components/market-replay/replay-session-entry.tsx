@@ -1,5 +1,6 @@
 "use client";
 
+import { replayModeLabelKey } from "@/lib/replay-sessions/types";
 import { useReplaySessionEntry } from "./replay-session-entry-guard";
 import { useCurrentUser } from "@/components/user-growth/user-context";
 import { useEffect, useState, useTransition } from "react";
@@ -49,7 +50,7 @@ export function ReplaySessionEntry({ datasetId }: { datasetId: string }) {
           : error ? <SelectItem value="__error__" disabled title={error}><span role="alert" className="text-red-600 dark:text-negative">{copy.replaySessions.openFailed}</span></SelectItem>
           : sessions.length ? [...sessions].sort((a, b) => Number(a.status === "ARCHIVED") - Number(b.status === "ARCHIVED")).map((session) => <SelectItem key={session.id} value={session.id} textValue={session.name} title={session.name}>
             <span className="block max-w-60 truncate font-medium">{session.name}</span>
-            <span className="block text-xs text-slate-500 dark:text-muted-foreground">{session.mode === "TRAINING" ? copy.replaySessions.training : copy.replaySessions.liveReplay} · {session.status === "ACTIVE" ? copy.replaySessions.active : copy.replaySessions.archived}</span>
+            <span className="block text-xs text-slate-500 dark:text-muted-foreground">{copy.replaySessions[replayModeLabelKey(session.mode)]} · {session.status === "ACTIVE" ? copy.replaySessions.active : copy.replaySessions.archived}</span>
           </SelectItem>) : <SelectItem value="__empty__" disabled>{copy.replaySessions.noSessions}</SelectItem>}
         <SelectItem value="__new__" disabled={loading} className="mt-1 border-t pt-2"><span className="flex items-center gap-2 text-blue-700 dark:text-link"><Plus className="h-4 w-4" aria-hidden="true" />{copy.replaySessions.create}</span></SelectItem>
       </SelectContent>

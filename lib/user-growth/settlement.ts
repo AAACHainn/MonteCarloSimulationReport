@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { copy } from "@/lib/i18n";
@@ -22,7 +23,7 @@ export async function settleGrowth(tx: Prisma.TransactionClient, input: {
   const sessionId = input.sessionId ?? getReplayScope()?.id;
   if (!sessionId) return null;
   const session = await tx.replaySession.findUnique({ where: { id: sessionId }, include: { dataset: { select: { name: true, symbol: true } }, user: { select: { nickname: true } } } });
-  if (!session?.userId || !session.user || !session.growthEligible || session.mode !== "TRAINING") return null;
+  if (!session?.userId || !session.user || !session.growthEligible || !isTrainingMode(session.mode)) return null;
   const round = input.roundNumber ?? 0;
   const key = sourceKey(input.type, session.id, round, input.sourceId);
   const existing = await tx.userGrowthFact.findUnique({ where: { sourceKey: key } });
@@ -55,8 +56,10 @@ async function captureAchievementFact(tx: Prisma.TransactionClient, fact: { id: 
 
 export async function settleClosedCycle(tx: Prisma.TransactionClient, trade: { id: string; closedAt: Date | null; closedSequence: number | null; exitReasonMask: number | null }) {
   const scope = getReplayScope();
-  if (!scope || scope.mode !== "TRAINING" || !trade.closedAt) return;
-  const round = scope.accountCategory === "PROP_PRACTICE" ? await tx.propPracticeRound.findUnique({ where: { projectionId: scope.projectionId }, select: { number: true } }) : null;
+  if (!scope || !isTrainingMode(scope.mode) || !trade.closedAt) return;
+  const where = { projectionId: scope.projectionId };
+  const round = scope.mode === "RANDOM_TRAINING" ? await tx.randomTrainingRound.findUnique({ where, select: { number: true } })
+    : scope.accountCategory === "PROP_PRACTICE" ? await tx.propPracticeRound.findUnique({ where, select: { number: true } }) : null;
   await settleGrowth(tx, { type: "CYCLE", sourceId: logicalId(trade.id), roundNumber: round?.number ?? 0, occurredAt: trade.closedAt, exitReasonMask: trade.exitReasonMask,
     source: { sequence: trade.closedSequence ?? undefined } });
 }

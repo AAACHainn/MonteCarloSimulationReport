@@ -414,12 +414,12 @@ export function useReplayDrawingWindow(core: ReturnType<typeof useReplayCore>) {
     const account = confirmedPaperSnapshotRef.current;
     const needsSourcePlayback = latestReplayRef.current?.status === "playing" || !paperSessionLoadedRef.current
       || (account && !canAdvanceFlatAccount(account.session, account.activeOrders.length, account.openLots?.length ?? 0));
-    if (dataset.sourceIntervalSeconds && needsSourcePlayback) {
+    if (dataset.sourceIntervalSeconds && needsSourcePlayback && replaySession?.mode !== "RANDOM_TRAINING") {
       const anchor = tradingDayForTimestamp(data.lastSourceBar?.timestamp ?? dataset.startTime, marketSession);
       marketCache.prefetch(anchor);
     }
     return true;
-  }, [dataset, getDisplayCache, latestReplayRef, loadTradeAnnotations, marketCache, marketSession, windowCache, fetch, confirmedPaperSnapshotRef, paperSessionLoadedRef, barsRef, chartWindowDetachedRef, currentSourceBarRef, historyAbortRef, historyEpochRef, historyHasEarlierRef, historyLastBarsBeforeRef, historyLaterExhaustedThroughRef, historyLoadingRef, setBars, setChartDisplay, setChartDataRevision, setCurrentSourceBar, setWarmupBars, warmupBarsRef, playbackDisplayRef, windowAbortRef, windowRequestRef]);
+  }, [dataset, getDisplayCache, latestReplayRef, loadTradeAnnotations, marketCache, marketSession, replaySession?.mode, windowCache, fetch, confirmedPaperSnapshotRef, paperSessionLoadedRef, barsRef, chartWindowDetachedRef, currentSourceBarRef, historyAbortRef, historyEpochRef, historyHasEarlierRef, historyLastBarsBeforeRef, historyLaterExhaustedThroughRef, historyLoadingRef, setBars, setChartDisplay, setChartDataRevision, setCurrentSourceBar, setWarmupBars, warmupBarsRef, playbackDisplayRef, windowAbortRef, windowRequestRef]);
 
   const primeWindow = useCallback(async (
     endSequence: number,

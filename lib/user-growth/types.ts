@@ -4,7 +4,7 @@ export type GrowthProgress = { realm: "mortal" | "qi" | "foundation"; totalXp: n
 export type UserIdentity = { id: string; nickname: string; avatar: AvatarValue; realmLabel: string; growth?: GrowthProgress };
 export type GrowthRecord = { id: string; title: string; xp: number; detail: string; settledAt: string; replayAt: string; source: string; deleted?: boolean; sourceUrl?: string; ruleVersion?: string };
 export type GrowthRecordPage = { items: GrowthRecord[]; page: number; pageSize: number; total: number; snapshot?: number };
-export type ProfileSession = { id: string; datasetId?: string; name: string; market: string; mode: "training" | "replay"; account: "default" | "prop"; trades: number; created: string; eligibility: "growth" | "replay" | "unassigned" };
+export type ProfileSession = { id: string; datasetId?: string; name: string; market: string; mode: "training" | "replay" | "random"; account: "default" | "prop"; trades: number; created: string; eligibility: "growth" | "replay" | "unassigned" };
 export type GrowthProfile = {
   user: UserIdentity;
   realm: "mortal" | "qi" | "foundation";

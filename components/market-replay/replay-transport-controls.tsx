@@ -27,13 +27,13 @@ export function ReplayTransportButtons({ playing, playDisabled, stepDisabled, se
   </>;
 }
 
-export function ReplaySpeedControls({ rate, onChange }: { rate: number; onChange: (value: number) => void }) {
+export function ReplaySpeedControls({ rate, onChange, disabled = false }: { rate: number; onChange: (value: number) => void; disabled?: boolean }) {
   const id = useId();
   return <>
     <Label htmlFor={id} className="whitespace-nowrap text-xs text-slate-500 dark:text-muted-foreground">{copy.marketReplay.speed}</Label>
-    <Input id={id} type="range" min={MIN_PLAYBACK_RATE} max={MAX_PLAYBACK_RATE} value={rate}
+    <Input id={id} type="range" min={MIN_PLAYBACK_RATE} max={MAX_PLAYBACK_RATE} value={rate} disabled={disabled}
       onChange={event => onChange(Number(event.target.value))} className="h-8 w-24 border-0 bg-transparent px-0 lg:w-32" />
-    <Input aria-label={copy.marketReplay.speed} type="number" min={MIN_PLAYBACK_RATE} max={MAX_PLAYBACK_RATE} value={rate}
+    <Input aria-label={copy.marketReplay.speed} type="number" min={MIN_PLAYBACK_RATE} max={MAX_PLAYBACK_RATE} value={rate} disabled={disabled}
       onChange={event => { const value = Number(event.target.value); if (Number.isFinite(value)) onChange(Math.max(MIN_PLAYBACK_RATE, Math.min(MAX_PLAYBACK_RATE, Math.round(value)))); }} className="h-8 w-20" />
     <span className="text-xs font-medium text-slate-700 dark:text-secondary-text">{copy.marketReplay.playbackRate(rate)}</span>
   </>;

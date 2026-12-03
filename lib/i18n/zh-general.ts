@@ -57,6 +57,12 @@ export const zhStart = {
     replaySessions: {
       title: "回放会话", create: "新建会话", name: "会话名称", mode: "用途",
       training: "模拟训练", liveReplay: "实盘重演", active: "进行中", archived: "已归档",
+      randomTraining: "随机训练", randomStart: "创建后随机选取起点",
+      randomDay: "随机选一天", randomChoosing: "正在抽取…",
+      randomNoDays: "没有可抽取的交易日。实际有行情的首尾交易日不参与抽取，其余日期须在所选时段内有可回放的 K 线。",
+      randomNotFlat: "请先平仓、处理挂单和关闭订单草稿，再随机选一天。",
+      randomRound: (number: number) => `第 ${number} 轮`,
+      randomRoundDay: (number: number, day: string) => `第 ${number} 轮 · ${day}`,
       continue: "继续回放", view: "查看记录", switch: "切换会话", archive: "归档会话",
       rename: "重命名", renameTitle: "重命名回放会话", renameDescription: "修改会话名称，并同步更新交易日志中的名称。最多 100 个字符。",
       renameLabel: (name: string) => `重命名会话“${name}”`, renameFailed: "无法保存会话名称，请重试。", renamed: "会话名称已保存。",

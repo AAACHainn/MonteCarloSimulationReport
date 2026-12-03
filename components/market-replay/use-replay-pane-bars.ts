@@ -38,7 +38,7 @@ export function advancePaneWindow(windows: PaneWindows, next: PaneWindow, preser
   return { live, history: preserveHistory ? history ?? retained : null };
 }
 
-export function createPaneReader() {
+export function createPaneReader(fetchWindow: typeof fetch = fetch) {
   const pending = new Map<string, Pending>();
   const completed = new Map<string, WindowPayload>();
   return (url: string, key: string) => {
@@ -47,7 +47,7 @@ export function createPaneReader() {
     let entry = pending.get(key);
     if (!entry) {
       const abort = new AbortController();
-      const result = fetch(url, { signal: abort.signal }).then(async response => {
+      const result = fetchWindow(url, { signal: abort.signal }).then(async response => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error ?? copy.marketReplay.multiPane.loadFailed);
         const window = body as WindowPayload;

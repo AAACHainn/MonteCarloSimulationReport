@@ -1,3 +1,4 @@
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import { sqliteWriteTransaction } from "@/lib/sqlite-write";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -13,7 +14,7 @@ const schema = z.object({ expectedVersion: z.number().int().positive(), tradeCou
 export async function GET(_request: Request, context: Context) {
   try {
     const scope = await loadReplayScope((await context.params).sessionId);
-    if (scope.mode !== "TRAINING") throw new ReplaySessionError("MODE_NOT_ALLOWED", 403, copy.trainingGate.trainingOnly);
+    if (!isTrainingMode(scope.mode)) throw new ReplaySessionError("MODE_NOT_ALLOWED", 403, copy.trainingGate.trainingOnly);
     return NextResponse.json({ gate: scope.trainingGate, version: scope.version });
   } catch (error) { return replayErrorResponse(error); }
 }
@@ -22,7 +23,7 @@ async function write(request: Request, context: Context, start: boolean) {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: copy.trainingGate.invalidCount }, { status: 400 });
     const scope = await loadReplayScope((await context.params).sessionId);
-    if (scope.mode !== "TRAINING") throw new ReplaySessionError("MODE_NOT_ALLOWED", 403, copy.trainingGate.trainingOnly);
+    if (!isTrainingMode(scope.mode)) throw new ReplaySessionError("MODE_NOT_ALLOWED", 403, copy.trainingGate.trainingOnly);
     if (request.headers.get("X-Replay-Projection") !== scope.projectionId || parsed.data.expectedVersion !== scope.version) {
       throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
     }

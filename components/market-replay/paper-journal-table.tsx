@@ -1,4 +1,5 @@
 "use client";
+import { replayModeLabelKey } from "@/lib/replay-sessions/types";
 import { useState } from "react";
 import { PaperJournalCalendar } from "./paper-journal-calendar";
 import { useCurrentUser } from "@/components/user-growth/user-context";
@@ -129,7 +130,7 @@ export function PaperJournalTable({
       </SelectTrigger>
       <SelectContent className="max-w-[min(40rem,calc(100vw-2rem))]">
         {replaySessions.filter(session => session.id === replaySession.id || !currentUser.selectedId || session.userId === currentUser.selectedId).map((session) => <SelectItem key={session.id} value={session.id}>
-          {session.id === replaySession.id ? selectedSession?.name ?? session.name : session.name} · {session.mode === "TRAINING" ? copy.replaySessions.training : copy.replaySessions.liveReplay} · {session.status === "ACTIVE" ? copy.replaySessions.active : copy.replaySessions.archived} · {new Date(session.createdAt).toLocaleString("zh-CN")}
+          {session.id === replaySession.id ? selectedSession?.name ?? session.name : session.name} · {copy.replaySessions[replayModeLabelKey(session.mode)]} · {session.status === "ACTIVE" ? copy.replaySessions.active : copy.replaySessions.archived} · {new Date(session.createdAt).toLocaleString("zh-CN")}
         </SelectItem>)}
       </SelectContent>
     </Select>
@@ -138,7 +139,8 @@ export function PaperJournalTable({
 
   if (loading && items.length === 0 && sessions.length === 0) return <div className="space-y-4">{sessionEntry.ui}{sessionPicker}<div className="flex items-center gap-2 py-8 text-sm text-slate-500 dark:text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{copy.paperTrading.journalLoading}</div></div>;
   if (error && items.length === 0 && sessions.length === 0) return <div className="space-y-4">{sessionEntry.ui}{sessionPicker}<p className="py-6 text-sm text-red-600 dark:text-negative" role="alert">{error}</p></div>;
-  const canShowCalendar = scope === "history" && Boolean(replaySession);
+  const canShowCalendar = scope === "history" && Boolean(replaySession) && replaySession?.mode !== "RANDOM_TRAINING";
+  const reviewProjectionId = items.find(item => item.id === reviewDialogEntryId)?.replayProjectionId ?? replaySession?.activeProjectionId;
   const showCalendar = canShowCalendar && calendarView;
   const noEntries = items.length === 0 && sessions.length === 0;
   const viewCopy = copy.paperTrading.journalCalendar;
@@ -174,7 +176,7 @@ export function PaperJournalTable({
         <span className="tabular-nums">{new Date(selectedSession.createdAt).toLocaleString("zh-CN")}</span>
         <span>{selectedSession.entryCount} {copy.paperTrading.journalRows}</span>
         <span>{selectedSession.archivedAt ? copy.paperTrading.journalArchived : copy.paperTrading.journalCurrent}</span>
-        {replaySession ? <><span>{replaySession.mode === "TRAINING" ? copy.replaySessions.training : copy.replaySessions.liveReplay}</span><span>{copy.replaySessions.source}</span></> : null}
+        {replaySession ? <><span>{copy.replaySessions[replayModeLabelKey(replaySession.mode)]}</span><span>{copy.replaySessions.source}</span></> : null}
       </div>
       {summary ? <Card className="shadow-none">
         <CardHeader className="p-4 pb-3">
@@ -428,7 +430,7 @@ export function PaperJournalTable({
               href={replayJournalTradeHref(datasetId, entry.journalSessionId, entry.globalNo)}
               className="font-medium text-blue-700 dark:text-link underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               aria-label={copy.paperTrading.openHistoricalReplay(entry.no)}
-            >{entry.no}</Link>}{entry.propRoundNumber ? <span className="ml-2 whitespace-nowrap text-xs text-slate-500 dark:text-muted-foreground">{copy.propPractice.roundLabel(entry.propRoundNumber)}</span> : null}</td> : null}
+            >{entry.no}</Link>}{entry.randomRoundNumber ? <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground">{copy.replaySessions.randomRound(entry.randomRoundNumber)}</span> : null}{entry.propRoundNumber ? <span className="ml-2 whitespace-nowrap text-xs text-slate-500 dark:text-muted-foreground">{copy.propPractice.roundLabel(entry.propRoundNumber)}</span> : null}</td> : null}
             {visibleColumnSet.has("date") ? <td className="border-r px-3 py-2 last:border-r-0">{date(entry)}</td> : null}
             {visibleColumnSet.has("direction") ? <td className="border-r px-3 py-2 last:border-r-0">{entry.direction === "LONG" ? copy.paperTrading.long : copy.paperTrading.short}</td> : null}
             {visibleColumnSet.has("setup") ? <td className="border-r p-1 text-left last:border-r-0">
@@ -587,10 +589,10 @@ export function PaperJournalTable({
       saving={reviewDialogEntryId ? savingReviewIds.has(reviewDialogEntryId) : false}
       error={reviewError}
       aiOpen={ai?.open}
-      aiScope={replaySession && reviewDialogEntryId ? { replaySessionId: replaySession.id, projectionId: replaySession.activeProjectionId, sessionName: replaySession.name, entryId: reviewDialogEntryId } : undefined}
+      aiScope={replaySession && reviewDialogEntryId && reviewProjectionId ? { replaySessionId: replaySession.id, projectionId: reviewProjectionId, sessionName: replaySession.name, entryId: reviewDialogEntryId } : undefined}
       onAi={ai && replaySession ? (templateId) => {
-        if (!reviewDialogEntryId) return;
-        void ai.attach({ replaySessionId: replaySession.id, projectionId: replaySession.activeProjectionId,
+        if (!reviewDialogEntryId || !reviewProjectionId) return;
+        void ai.attach({ replaySessionId: replaySession.id, projectionId: reviewProjectionId,
           entryId: reviewDialogEntryId, templateId, draft: reviewDialogDraft, depth: "quick", images: true,
         }).catch(() => undefined);
       } : undefined}

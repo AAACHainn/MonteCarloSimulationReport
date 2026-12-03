@@ -128,7 +128,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
     if (control) paneControllers.current.set(pane, control);
     else paneControllers.current.delete(pane);
   }, []);
-  const paneReader = useMemo(createPaneReader, []);
+  const paneReader = useMemo(() => createPaneReader(fetch), [fetch]);
   const primaryPeriod = replay?.displayIntervalSeconds ?? dataset.sourceIntervalSeconds ?? 60;
   const { periods, setPeriod, mounted } = useReplayPanePeriods("market-replay-pane-periods-v1:" + dataset.id,
     dataset.sourceIntervalSeconds, primaryPeriod, layout.panes, Boolean(replay));
@@ -179,10 +179,12 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
     changeSpeed, changeDisplayInterval, changeChartSession, setEmaLength, updateAbrLength, updateBarCountInterval,
     updateBarCountRecentTradingDays, addEma, requestConfirmation, openStartDialog, closeStartDialog, applyNewReplayStart,
     applyConfirmedAction, confirmationBusy, openCorrectionTarget, openDateDialog, locateReplayDate, prepareSessionSwitch, createPaperAccount,
+    chooseRandomDay, choosingRandomDay, randomDayError, dateDialogMaximum,
     onChartDraftChange, submitPaperOrder, cancelEntryCheck, confirmEntryCheck, saveGateConfig, currentGate,
     gateButton, gateNoticeBlock, updatePaperOrder, cancelPaperOrder, cancelPaperScope, closePaperPosition, createPartialExit, attachPositionProtection, prepareProtectiveEdit,
     currentBar, revealedCount, replayCount, statusText,
   } = useReplayActions(core, drawingWindow, engine, flushPaneEdits);
+  const tradingBusy = paperBusy || choosingRandomDay || correctionPending || dateForwarding;
   useDrawingStyleShortcuts({ drawings: visibleDrawings, selectedDrawingId, drawingTool, scope: drawingWriteScope, active: activePane === 1,
     disabled: drawingCommandsDisabled || drawingCommands.pasteUnconfirmed || drawingCommands.pending,
     templates: { TREND_LINE: trendLineTemplates, FIB_RETRACEMENT: fibonacciTemplates, RECTANGLE: rectangleTemplates,
@@ -343,11 +345,11 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
           <DisplayIntervalControls
             value={periods[activePane - 1]}
             sourceIntervalSeconds={dataset.sourceIntervalSeconds}
-            disabled={Boolean(journalReview) || correctionPending}
+            disabled={choosingRandomDay || Boolean(journalReview) || correctionPending}
             onChange={changeActivePeriod}
           />
           <DisplaySessionControls value={replay.displaySession} available={dataset.availableDisplaySessions}
-            disabled={Boolean(journalReview) || correctionPending} onChange={changeChartSession} />
+            disabled={choosingRandomDay || Boolean(journalReview) || correctionPending} onChange={changeChartSession} />
           <Label htmlFor="display-timezone" className="whitespace-nowrap text-xs text-slate-500 dark:text-muted-foreground">{copy.marketReplay.displayTimezone}</Label>
           <Select value={String(displayUtcOffsetMinutes)} onValueChange={(value) => setDisplayUtcOffsetMinutes(Number(value))}>
             <SelectTrigger id="display-timezone" className="h-8 w-28" title={copy.marketReplay.displayTimezoneHint}><SelectValue /></SelectTrigger>
@@ -388,10 +390,10 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
           <ReplayLayoutMenu template={layout.template} disabled={Boolean(journalReview) || layoutBusy || draftActive || correctionPending}
             onSelect={selectLayout} onReset={layout.resetRatios} />
           <div className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
-          <div className="flex shrink-0 items-center gap-1">
+          {replaySession?.mode === "RANDOM_TRAINING" ? replaySession.randomRound && <span className="shrink-0 text-xs tabular-nums text-secondary-text">{copy.replaySessions.randomRoundDay(replaySession.randomRound.number, replaySession.randomRound.tradingDay)}</span> : <div className="flex shrink-0 items-center gap-1">
             <Button type="button" variant="ghost" size="sm" className="h-8" aria-label={copy.marketReplay.reset} disabled={draftActive} title={draftActive ? copy.paperTrading.draftLockedReplay : undefined} onClick={() => requestConfirmation("reset")}><RotateCcw className="h-4 w-4" aria-hidden="true" /><span className="hidden xl:inline">{copy.marketReplay.reset}</span></Button>
             <Button type="button" variant="ghost" size="sm" className="h-8" disabled={draftActive} title={draftActive ? copy.paperTrading.draftLockedReplay : undefined} onClick={openStartDialog}><span className="hidden xl:inline">{copy.marketReplay.chooseNewStart}</span><span className="xl:hidden">{copy.marketReplay.startAt}</span></Button>
-          </div>
+          </div>}
           <div className="mx-1 h-5 w-px shrink-0 bg-slate-200 dark:bg-hover" aria-hidden="true" />
           {webFullscreen && <UserEntry compact session={replaySession ?? undefined} />}
           <Button type="button" variant="ghost" size="sm" className={tradePanelOpen ? "h-8 shrink-0 bg-blue-50 dark:bg-info-background text-blue-700 dark:text-link hover:bg-blue-100 dark:hover:bg-info-background hover:text-blue-700 dark:hover:text-link" : "h-8 shrink-0"} aria-expanded={tradePanelOpen} disabled={Boolean(checkingOrder)}
@@ -488,7 +490,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
             tradeAnnotationsVisible={chartVisibility.tradeAnnotations}
             focusSequence={chartFocusSequence}
             onFocusApplied={() => setChartFocusSequence(null)}
-            paperBusy={paperBusy || correctionPending || dateForwarding}
+            paperBusy={tradingBusy}
             paperError={paperError}
             onSubmitOrder={submitPaperOrder}
             onOrderPriceChange={updatePaperOrder}
@@ -600,18 +602,21 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
             </ReplayDrawingPaneProvider>)}
         </div>
         {tradePanelOpen ? <ResizableTradePanel checking={Boolean(checkingOrder)} onClose={() => setTradePanelOpen(false)}>
-          {paperSnapshot ? journalReview ? null : <PaperTradingPanel embedded priceTickSize={dataset.priceTickSize} snapshot={paperSnapshot} currentBar={currentBar} busy={paperBusy || correctionPending || dateForwarding} error={paperError} onSubmit={submitPaperOrder} onCancel={cancelPaperOrder} onUpdate={updatePaperOrder} onCancelScope={cancelPaperScope} /> : <div className="space-y-4">
+          {paperSnapshot ? journalReview ? null : <PaperTradingPanel embedded priceTickSize={dataset.priceTickSize} snapshot={paperSnapshot} currentBar={currentBar} busy={tradingBusy} error={paperError} onSubmit={submitPaperOrder} onCancel={cancelPaperOrder} onUpdate={updatePaperOrder} onCancelScope={cancelPaperScope} /> : <div className="space-y-4">
             <Alert><AlertDescription>{copy.marketReplay.tradeAccountRequired}</AlertDescription></Alert>
             <div className="flex justify-end border-t pt-4"><Button type="button" onClick={() => { setTradePanelOpen(false); setSettingsDialog("paper"); }}>{copy.marketReplay.createAccountAction}</Button></div>
           </div>}
         </ResizableTradePanel> : null}
         </div>
+        {randomDayError ? <Alert role="alert" className="shrink-0 rounded-none border-negative/40 bg-negative-background py-2"><AlertDescription>{randomDayError}</AlertDescription></Alert> : null}
         <ReplayPlaybackBar
+          onRandomDay={replaySession?.mode === "RANDOM_TRAINING" ? () => void chooseRandomDay(draftActive) : undefined}
+          choosingRandomDay={choosingRandomDay}
           onLocateDate={() => { void openDateDialog(); }}
           dateForwarding={dateForwarding}
           dateForwardStatus={forwardProgress ? copy.replaySessions.forwardProgress(forwardProgress.current, forwardProgress.target) : copy.replaySessions.forwarding}
           onStopDateForward={() => { cancelForwardRef.current = true; }}
-          correctionPending={correctionPending || dateForwarding || dateDialogOpen || dateDialogOpening || reviewReturning || Boolean(checkingOrder) || !!paperSnapshot?.propAccount?.state.result}
+          correctionPending={choosingRandomDay || correctionPending || dateForwarding || dateDialogOpen || dateDialogOpening || reviewReturning || Boolean(checkingOrder) || !!paperSnapshot?.propAccount?.state.result}
           replay={replay}
           sourceIntervalSeconds={dataset.sourceIntervalSeconds}
           paperSnapshot={paperSnapshot}
@@ -714,8 +719,8 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
         <div className="space-y-4">
           {replaySession && (paperSnapshot?.propAccount ?? replaySession.propAccount) ? <PropAccountPanel overview sessionId={replaySession.id} runtime={(paperSnapshot?.propAccount ?? replaySession.propAccount)!} tradingSnapshot={paperSnapshot} busy={paperBusy || dateForwarding || isLoading} archiveAction={paperSnapshot && !journalReview ? <Button type="button" variant="ghost" className="text-red-600 dark:text-negative" onClick={() => requestConfirmation("paper-clear")}><Trash2 className="h-4 w-4" />{copy.paperTrading.resetAccount}</Button> : undefined}
             onBeforeOpen={async () => { core.pausePlayback(); await core.advanceCompletionRef.current; await core.paperMutationChainRef.current; await engine.flushPreferences(); await engine.reloadPaper(); }} onChanged={engine.reloadPaper} /> : <PaperAccountStrip snapshot={paperSnapshot} compact overview />}
-          {!paperSnapshot && !journalReview ? <PaperAccountCreateForm busy={paperBusy || correctionPending || dateForwarding} error={paperError} onCreate={createPaperAccount} /> : null}
-          {paperSnapshot && !(replaySession && (paperSnapshot.propAccount ?? replaySession.propAccount)) && !journalReview ? <div className="flex justify-end border-t pt-4"><Button type="button" variant="ghost" className="text-red-600 dark:text-negative" onClick={() => requestConfirmation("paper-clear")}><Trash2 className="h-4 w-4" />{copy.paperTrading.resetAccount}</Button></div> : null}
+          {!paperSnapshot && !journalReview ? <PaperAccountCreateForm busy={tradingBusy} error={paperError} onCreate={createPaperAccount} /> : null}
+          {paperSnapshot && !(replaySession && (paperSnapshot.propAccount ?? replaySession.propAccount)) && !journalReview && replaySession?.mode !== "RANDOM_TRAINING" ? <div className="flex justify-end border-t pt-4"><Button type="button" variant="ghost" className="text-red-600 dark:text-negative" onClick={() => requestConfirmation("paper-clear")}><Trash2 className="h-4 w-4" />{copy.paperTrading.resetAccount}</Button></div> : null}
         </div>
       </Dialog>
       {(() => {
@@ -760,7 +765,7 @@ export function MarketReplayClient({ dataset: initialDataset, initialJournalFocu
         }}
         onConfirm={applyConfirmedAction}
       />
-      {dateDialogOpen ? <ReplayDateDialog key={displayUtcOffsetMinutes} open currentTime={currentSourceBar?.timestamp ?? dataset.startTime} minimum={dateDialogMinimum} maximum={dataset.endTime} displayUtcOffsetMinutes={displayUtcOffsetMinutes} allowForward={replaySession?.mode === "LIVE_REPLAY"} onClose={() => setDateDialogOpen(false)} onLocate={locateReplayDate} /> : null}
+      {dateDialogOpen ? <ReplayDateDialog key={displayUtcOffsetMinutes} open currentTime={currentSourceBar?.timestamp ?? dataset.startTime} minimum={dateDialogMinimum} maximum={replaySession?.mode === "RANDOM_TRAINING" ? dateDialogMaximum ?? dataset.startTime : dataset.endTime} displayUtcOffsetMinutes={displayUtcOffsetMinutes} allowForward={replaySession?.mode === "LIVE_REPLAY"} onClose={() => setDateDialogOpen(false)} onLocate={locateReplayDate} /> : null}
       <ReplayStartDialog
         open={startDialogOpen}
         value={startDialogValue}

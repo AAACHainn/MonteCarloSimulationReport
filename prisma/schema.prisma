@@ -375,6 +375,8 @@ model MarketDrawing {
   dataset   MarketDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
   replaySessionId String?
   replaySession ReplaySession? @relation(fields: [replaySessionId], references: [id], onDelete: Cascade)
+  randomRoundId String?
+  randomRound RandomTrainingRound? @relation(fields: [randomRoundId], references: [id], onDelete: Cascade)
   pane      Int           @default(1)
   type      String
   geometry  String
@@ -385,6 +387,7 @@ model MarketDrawing {
   @@index([datasetId, createdAt])
   @@index([replaySessionId, createdAt])
   @@index([datasetId, replaySessionId, pane, createdAt])
+  @@index([randomRoundId, pane, createdAt])
 }
 
 model MarketAggregationGeneration {
@@ -691,6 +694,7 @@ model ReplaySession {
   commands           ReplayCommand[]
   corrections        ReplayCorrectionJob[]
   drawings           MarketDrawing[]
+  randomRounds       RandomTrainingRound[]
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -981,6 +985,7 @@ model ReplayProjection {
   currentSequence Int
   account         PaperTradingSession?
   propRound       PropPracticeRound?
+  randomRound     RandomTrainingRound?
   entries         ReplayJournalEntry[]
   commands        ReplayProjectionCommand[]
   contexts        ReplayContextRun[]
@@ -988,6 +993,26 @@ model ReplayProjection {
   createdAt       DateTime @default(now())
 
   @@unique([replaySessionId, status])
+}
+
+model RandomTrainingRound {
+  id              String @id @default(cuid())
+  replaySessionId String
+  replaySession   ReplaySession @relation(fields: [replaySessionId], references: [id], onDelete: Cascade)
+  projectionId    String @unique
+  projection      ReplayProjection @relation(fields: [projectionId], references: [id], onDelete: Cascade)
+  number          Int
+  tradingDay      String
+  startSequence   Int
+  endSequence     Int?
+  requestId       String?
+  previousVersion Int?
+  previousProjectionId String?
+  createdAt       DateTime @default(now())
+  drawings        MarketDrawing[]
+
+  @@unique([replaySessionId, number])
+  @@unique([replaySessionId, requestId])
 }
 
 // A business attempt, distinct from correction result versions. Only one round is current.

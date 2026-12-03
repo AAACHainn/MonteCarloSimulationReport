@@ -52,12 +52,13 @@ export default async function HistoricalReplayPage({
   if (requested && !requestedTarget) notFound();
   const selectedEntry = requestedTarget ? await prisma.replayJournalEntry.findFirst({
     where: { journalSessionId: session.id, ...requestedTarget,
-      projection: { OR: [{ id: replaySession.activeProjectionId }, { propRound: { isNot: null } }] } },
+      projection: { OR: [{ id: replaySession.activeProjectionId }, { propRound: { isNot: null } }, { randomRound: { isNot: null } }] } },
     select: { projectionId: true },
   }) : null;
   if (requested && !selectedEntry) notFound();
   const projectionId = selectedEntry?.projectionId ?? replaySession.activeProjectionId;
   const round = await prisma.propPracticeRound.findUnique({ where: { projectionId } });
+  const randomRound = await prisma.randomTrainingRound.findUnique({ where: { projectionId } });
   const [bounds, requestedEntry, firstEntry] = await Promise.all([
     prisma.replayJournalEntry.aggregate({
       where: { journalSessionId: session.id, projectionId },
@@ -93,8 +94,8 @@ export default async function HistoricalReplayPage({
   const entry = rawEntry ? (await withReplayJournalDisplayNumbers([rawEntry], projectionId))[0] : null;
   const startSequence = bounds._min.openedSequence;
   const projection = await prisma.replayProjection.findUniqueOrThrow({ where: { id: projectionId }, select: { currentSequence: true } });
-  const endSequence = historicalReplayEndSequence({ barCount: dataset.barCount, roundEnd: round?.endSequence ?? null,
-    projectionSequence: projection.currentSequence, progressSequence: replaySession.progress?.currentSequence ?? null,
+  const endSequence = historicalReplayEndSequence({ barCount: dataset.barCount, roundEnd: randomRound?.endSequence ?? round?.endSequence ?? null,
+    projectionSequence: projection.currentSequence, progressSequence: randomRound ? null : replaySession.progress?.currentSequence ?? null,
     activeProjection: projectionId === replaySession.activeProjectionId });
   if (!entry || startSequence === null || endSequence < startSequence) notFound();
 
@@ -112,7 +113,7 @@ export default async function HistoricalReplayPage({
   const historyHref = `/market-replay/${id}/trade-history?${historyParams}`;
   const title = session.name || copy.paperTrading.historicalReplayTitle(session.replayGeneration);
 
-  return <ReplaySessionGate key={`${replaySession.id}:${projectionId}`} session={replaySession}><ReplaySessionProvider session={{ ...replaySession, activeProjectionId: projectionId, propRoundNumber: round?.number, status: "ARCHIVED" }}><div className="market-replay-page relative -my-6 left-1/2 flex h-[calc(100dvh-1rem-var(--app-notice-height,0px))] w-[calc(100vw-1rem)] max-w-none -translate-x-1/2 flex-col gap-2 overflow-hidden">
+  return <ReplaySessionGate key={`${replaySession.id}:${projectionId}`} session={replaySession}><ReplaySessionProvider session={{ ...replaySession, activeProjectionId: projectionId, propRoundNumber: round?.number, randomRoundNumber: randomRound?.number, status: "ARCHIVED" }}><div className="market-replay-page relative -my-6 left-1/2 flex h-[calc(100dvh-1rem-var(--app-notice-height,0px))] w-[calc(100vw-1rem)] max-w-none -translate-x-1/2 flex-col gap-2 overflow-hidden">
     <div className="shrink-0 space-y-2 px-4 pt-3" data-replay-workspace-header>
       <UserContextHeader session={replaySession}><Breadcrumbs items={[
         { label: copy.marketReplay.title, href: "/market-replay" },

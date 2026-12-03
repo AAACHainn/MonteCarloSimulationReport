@@ -1,6 +1,9 @@
 import type { ReplayProgressData } from "@/lib/market-replay/types";
 
-export type ReplaySessionMode = "TRAINING" | "LIVE_REPLAY";
+export const replaySessionModes = ["TRAINING", "LIVE_REPLAY", "RANDOM_TRAINING"] as const;
+export type ReplaySessionMode = (typeof replaySessionModes)[number];
+export const isTrainingMode = (mode?: string) => mode === "TRAINING" || mode === "RANDOM_TRAINING";
+export const replayModeLabelKey = (mode: string) => mode === "RANDOM_TRAINING" ? "randomTraining" : mode === "TRAINING" ? "training" : "liveReplay";
 export type ReplaySessionSummary = {
   id: string;
   datasetId: string;
@@ -21,6 +24,8 @@ export type ReplaySessionSummary = {
   updatedAt: string;
   accountCategory?: string;
   propRoundNumber?: number;
+  randomRoundNumber?: number;
+  randomRound?: { number: number; tradingDay: string } | null;
   propAccount?: import("@/lib/prop-practice/service").PropRuntime | null;
 };
 

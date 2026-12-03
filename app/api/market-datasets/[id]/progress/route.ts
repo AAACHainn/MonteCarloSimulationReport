@@ -1,6 +1,6 @@
 import { sqliteWriteTransaction } from "@/lib/sqlite-write";
 import { withReplaySessionRoute } from '@/lib/replay-sessions/scope';
-import { progressWhere, assertReplayWritable, markReplayMutation, getReplayScope } from '@/lib/replay-sessions/scope';
+import { progressWhere, assertReplayWritable, markReplayMutation, getReplayScope, ReplaySessionError } from '@/lib/replay-sessions/scope';
 import { NextResponse } from "next/server";
 import { prisma, replayDatabaseQueryCount } from "@/lib/db";
 import { replayProgressSchema } from "@/lib/validations";
@@ -20,17 +20,26 @@ async function handleGET(_request: Request, context: RouteContext) {
   const { id } = await context.params;
   const transactionStartedAt = performance.now();
   const state = await sqliteWriteTransaction(prisma, async (tx) => {
+    const scope = getReplayScope();
+    let sessionVersion = scope?.version;
+    if (scope?.mode === "RANDOM_TRAINING") {
+      const owner = await tx.replaySession.findUnique({ where: { id: scope.id }, select: { activeProjectionId: true, version: true } });
+      if (owner?.activeProjectionId !== scope.projectionId) {
+        throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
+      }
+      sessionVersion = owner.version;
+    }
     let progress = await tx.replayProgress.findFirst({ where: progressWhere(id) });
     const snapshot = await getPaperSessionSnapshot(id, tx);
-    const scope = getReplayScope();
     // The account records which source bars were actually processed. Repair stale saves
     // produced by older clients without replaying fills or resetting the account.
-    if (progress && snapshot && scope?.status !== "ARCHIVED" && progress.currentSequence !== snapshot.session.lastProcessedSequence) {
+    if (progress && snapshot && scope?.mode !== "RANDOM_TRAINING" && scope?.status !== "ARCHIVED"
+      && progress.currentSequence !== snapshot.session.lastProcessedSequence) {
       progress = await tx.replayProgress.update({
         where: { id: progress.id }, data: { currentSequence: snapshot.session.lastProcessedSequence },
       });
     }
-    return { progress, snapshot, projectionId: scope?.projectionId, sessionVersion: scope?.version };
+    return { progress, snapshot, projectionId: scope?.projectionId, sessionVersion };
   });
   return attachReplayDiagnostics(NextResponse.json(state), {
     startedAt,

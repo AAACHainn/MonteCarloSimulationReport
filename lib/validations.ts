@@ -214,6 +214,7 @@ export const paperPositionProtectionSchema = z.object({
 
 export const paperAdvanceSchema = z.object({
   snapshotMode: z.literal("LIVE").optional(),
+  sourceCount: z.boolean().optional(),
   flatOnly: z.boolean().optional(),
   abrHistoryStartSequence: z.number().int().nonnegative().optional(),
   requestId: z.string().trim().min(1).max(120).optional(),

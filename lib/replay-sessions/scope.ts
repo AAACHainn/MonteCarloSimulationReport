@@ -6,17 +6,20 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { copy } from "@/lib/i18n";
 import { projectionRecordId } from "./identity";
+import { isTrainingMode, type ReplaySessionMode } from "./types";
 
 export type ReplayScope = {
   id: string;
   datasetId: string;
   projectionId: string;
-  mode: "TRAINING" | "LIVE_REPLAY";
+  mode: ReplaySessionMode;
   status: string;
   version: number;
   trainingGate?: TrainingGateState | null;
   accountCategory?: string;
   propRoundNumber?: number;
+  randomRoundNumber?: number;
+  randomRoundId?: string;
   journalProjectionIds?: string[];
 };
 
@@ -54,7 +57,18 @@ export async function loadPropRoundScope(scope: ReplayScope, number: number): Pr
   return { ...scope, projectionId: round.projectionId, propRoundNumber: number, trainingGate: parseTrainingGate(round.trainingGate), status: "ARCHIVED" };
 }
 export function drawingScopeWhere() {
-  return { replaySessionId: getReplayScope()?.id ?? null };
+  const scope = getReplayScope();
+  return { replaySessionId: scope?.id ?? null, randomRoundId: scope?.randomRoundId ?? null };
+}
+export async function loadRandomRoundScope(scope: ReplayScope, number: number): Promise<ReplayScope> {
+  if (scope.mode !== "RANDOM_TRAINING" || !Number.isSafeInteger(number) || number < 0) throw new ReplaySessionError("ROUND_INVALID", 404, copy.replaySessions.missing);
+  if (number === 0) {
+    const rounds = await prisma.randomTrainingRound.findMany({ where: { replaySessionId: scope.id }, select: { projectionId: true } });
+    return { ...scope, randomRoundNumber: 0, journalProjectionIds: rounds.map(round => round.projectionId) };
+  }
+  const round = await prisma.randomTrainingRound.findUnique({ where: { replaySessionId_number: { replaySessionId: scope.id, number } } });
+  if (!round) throw new ReplaySessionError("ROUND_INVALID", 404, copy.replaySessions.missing);
+  return { ...scope, projectionId: round.projectionId, randomRoundId: round.id, randomRoundNumber: number, status: "ARCHIVED" };
 }
 export function journalScopeWhere() {
   const scope = getReplayScope();
@@ -62,14 +76,15 @@ export function journalScopeWhere() {
 }
 
 export async function loadReplayScope(id: string, datasetId?: string): Promise<ReplayScope> {
-  const session = await prisma.replaySession.findUnique({ where: { id } });
+  const session = await prisma.replaySession.findUnique({ where: { id }, include: { activeProjection: { select: { randomRound: { select: { id: true } } } } } });
   if (!session || !session.activeProjectionId || (datasetId && session.datasetId !== datasetId)) {
     throw new ReplaySessionError("SESSION_NOT_FOUND", 404, copy.replaySessions.missing);
   }
   return {
     id: session.id, datasetId: session.datasetId, projectionId: session.activeProjectionId,
     mode: session.mode as ReplayScope["mode"], status: session.status, version: session.version,
-    trainingGate: session.mode === "TRAINING" ? parseTrainingGate(session.trainingGate) : null,
+    trainingGate: isTrainingMode(session.mode) ? parseTrainingGate(session.trainingGate) : null,
+    randomRoundId: session.activeProjection?.randomRound?.id,
     accountCategory: session.accountCategory,
   };
 }
@@ -141,6 +156,13 @@ export function withReplaySessionRoute<P extends { id: string }>(
       let scope = inherited ?? await loadReplayScope(sessionId!, datasetId);
       let requestProjectionId = scope.projectionId;
       const round = url.searchParams.get("propRound");
+      const randomRound = url.searchParams.get("randomRound");
+      if (randomRound !== null) {
+        if (round !== null || (options.write && !options.annotation && !options.sessionMetadata)) throw new ReplaySessionError("ROUND_READONLY", 409, copy.replaySessions.readOnly);
+        const selected = await loadRandomRoundScope(scope, Number(randomRound));
+        requestProjectionId = selected.projectionId;
+        if (!options.sessionMetadata) scope = selected;
+      }
       if (round !== null) {
         if (options.write && !options.annotation && !options.drawing && !options.sessionMetadata) throw new ReplaySessionError("PROP_ROUND_READONLY", 409, copy.replaySessions.readOnly);
         const selected = await loadPropRoundScope(scope, Number(round));
@@ -156,6 +178,11 @@ export function withReplaySessionRoute<P extends { id: string }>(
       const scopeMs = performance.now() - startedAt;
       return await runWithReplayScope(scope, async () => {
         const guardStartedAt = performance.now();
+        const projected = request.headers.get("X-Replay-Projection");
+        if (scope.mode === "RANDOM_TRAINING" && randomRound === null && (options.annotation || projected)
+          && projected !== scope.projectionId) {
+          throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
+        }
         if (options.write && !options.annotation) {
           if (request.headers.get("X-Replay-Projection") !== requestProjectionId) {
             throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);

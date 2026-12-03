@@ -51,7 +51,7 @@ async function handlePOST(request: Request, context: RouteContext) {
       // Empty update preserves the actual record on retries, including later PATCH changes.
       const record = await tx.marketDrawing.upsert({ where: { id: parsed.data.clientId },
         create: { ...data, id: parsed.data.clientId }, update: {} });
-      if (record.datasetId !== id || record.replaySessionId !== data.replaySessionId || record.pane !== pane || record.type !== parsed.data.type) {
+      if (record.datasetId !== id || record.replaySessionId !== data.replaySessionId || record.randomRoundId !== data.randomRoundId || record.pane !== pane || record.type !== parsed.data.type) {
         throw new ReplaySessionError("DRAWING_ID_CONFLICT", 409, copy.marketReplay.invalidDrawing);
       }
       if (request.headers.get("X-Drawing-Action") === "paste") {

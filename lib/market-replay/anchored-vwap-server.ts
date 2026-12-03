@@ -100,7 +100,7 @@ async function scan(datasetId: string, version: string, calendar: TradingSession
 
 export async function readAnchoredVwap(datasetId: string, projectionHeader: string | null, input: AnchoredVwapQuery) {
   const scope = getReplayScope();
-  if (!scope || scope.projectionId !== projectionHeader || scope.propRoundNumber === 0)
+  if (!scope || scope.projectionId !== projectionHeader || scope.propRoundNumber === 0 || scope.randomRoundNumber === 0)
     throw new ReplaySessionError("SESSION_CONFLICT", 409, copy.replaySessions.conflict);
   const dataset = await prisma.marketDataset.findUnique({ where: { id: datasetId } });
   if (!dataset || dataset.status !== "READY") throw new ReplaySessionError("NOT_FOUND", 404, copy.marketReplay.datasetNotFound);

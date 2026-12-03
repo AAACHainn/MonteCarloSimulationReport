@@ -27,6 +27,8 @@ type Props = {
   playbackRequested?: boolean;
   correctionPending?: boolean;
   onLocateDate?: () => void;
+  onRandomDay?: () => void;
+  choosingRandomDay?: boolean;
   dateForwarding?: boolean;
   dateForwardStatus?: string;
   onStopDateForward?: () => void;
@@ -36,7 +38,7 @@ export function ReplayPlaybackBar({
   replay, sourceIntervalSeconds, paperSnapshot, currentBar,
   displayUtcOffsetMinutes, revealedCount, replayCount, statusText,
   onToggle, onNext, onSpeedChange, onFocusJournalEntry, correctionPending = false, retrying = false, playbackRequested = replay.status === "playing",
-  onLocateDate, dateForwarding = false, dateForwardStatus, onStopDateForward,
+  onLocateDate, onRandomDay, choosingRandomDay = false, dateForwarding = false, dateForwardStatus, onStopDateForward,
 }: Props) {
   const stateLabel = replay.status === "finished" ? copy.marketReplay.finished
     : playbackRequested ? copy.marketReplay.play : copy.marketReplay.pause;
@@ -51,17 +53,20 @@ export function ReplayPlaybackBar({
     </span>
   );
   return (
-    <div aria-busy={retrying} className="flex h-14 shrink-0 items-center gap-2 border-t bg-slate-50/80 dark:bg-muted/80 px-3 pr-20">
+    <div aria-busy={retrying || choosingRandomDay} className="flex h-14 shrink-0 items-center gap-2 border-t bg-slate-50/80 dark:bg-muted/80 px-3 pr-20">
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [&>*]:shrink-0">
         <ReplayTransportButtons playing={playbackRequested} secondsPerBar={sourceIntervalSeconds} rate={replay.playbackRate}
           playDisabled={replay.status === "finished" || correctionPending}
           stepDisabled={retrying || replay.status === "finished" || replay.status === "playing" || correctionPending}
           onToggle={onToggle} onNext={onNext} />
+        {onRandomDay ? <Button type="button" variant="outline" size="sm" className="h-9" disabled={correctionPending || choosingRandomDay} onClick={onRandomDay}>
+          {choosingRandomDay ? copy.replaySessions.randomChoosing : copy.replaySessions.randomDay}
+        </Button> : null}
         {onLocateDate ? <Button type="button" variant="outline" size="sm" className="h-9" disabled={correctionPending || dateForwarding} onClick={onLocateDate}><CalendarDays className="h-4 w-4" aria-hidden="true" />{copy.replaySessions.locateDate}</Button> : null}
         {dateForwarding ? <><span role="status" className="max-w-64 truncate text-xs tabular-nums text-slate-600 dark:text-secondary-text" title={dateForwardStatus}>{dateForwardStatus}</span><Button type="button" size="sm" variant="outline" className="h-9" onClick={onStopDateForward}>{copy.replaySessions.forwardCancel}</Button></> : null}
         <PaperTradingDetails snapshot={paperSnapshot} onFocusJournalEntry={onFocusJournalEntry} />
         <div className="mx-1 h-6 w-px bg-slate-200 dark:bg-hover" />
-        <ReplaySpeedControls rate={replay.playbackRate} onChange={onSpeedChange} />
+        <ReplaySpeedControls rate={replay.playbackRate} onChange={onSpeedChange} disabled={choosingRandomDay} />
         <div className="ml-auto hidden items-center gap-4 text-xs xl:flex">
           <span className="text-slate-500 dark:text-muted-foreground">{copy.marketReplay.progress(revealedCount, replayCount)}</span>
           <span className="font-medium text-slate-800 dark:text-foreground">{currentBar ? formatUtcDateTime(currentBar.timestamp, displayUtcOffsetMinutes) : copy.marketReplay.waiting}</span>

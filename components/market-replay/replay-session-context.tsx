@@ -29,24 +29,32 @@ export function ReplaySessionProvider({ session, children, includeCurrentChart =
 }
 export const useReplaySession = () => useContext(Context);
 
-export function replaySessionUrl(url: string, replaySessionId?: string, propRoundNumber?: number) {
+export function replaySessionUrl(url: string, replaySessionId?: string, propRoundNumber?: number, randomRoundNumber?: number) {
   if (!replaySessionId || !/^\/api\/market-datasets\/[^/]+\/(progress|paper-session|paper-journal|replay|drawings)(\/|\?|$)/.test(url)) return url;
   const parsed = new URL(url, "http://localhost");
   parsed.searchParams.set("replaySessionId", replaySessionId);
   if (propRoundNumber !== undefined) parsed.searchParams.set("propRound", String(propRoundNumber));
+  if (randomRoundNumber !== undefined && !parsed.searchParams.has("randomRound")) parsed.searchParams.set("randomRound", String(randomRoundNumber));
   return parsed.pathname + parsed.search;
 }
 export function useReplaySessionUrl() {
   const session = useReplaySession();
-  return useCallback((url: string) => replaySessionUrl(url, session?.id, session?.propRoundNumber), [session]);
+  return useCallback((url: string) => replaySessionUrl(url, session?.id, session?.propRoundNumber, session?.randomRoundNumber), [session]);
 }
 export function useReplayFetch(): typeof fetch {
   const session = useReplaySession();
   const drawingHistory = useDrawingHistory();
   const pane = useContext(DrawingPaneContext);
   return useCallback((input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? replaySessionUrl(input, session?.id, session?.propRoundNumber) : input;
+    let url = typeof input === "string" ? replaySessionUrl(input, session?.id, session?.propRoundNumber, session?.randomRoundNumber) : input;
     const headers = new Headers(init?.headers);
+    if (session?.mode === "RANDOM_TRAINING" && typeof url === "string" && /^\/api\/market-datasets\/[^/]+\/bars\/window\?/.test(url)) {
+      const request = new URL(url, "http://localhost");
+      request.searchParams.set("randomSessionId", session.id);
+      if (session.randomRoundNumber) request.searchParams.set("randomRound", String(session.randomRoundNumber));
+      url = request.pathname + request.search;
+      headers.set("X-Replay-Projection", session.activeProjectionId);
+    }
     if (pane !== 1 && typeof url === "string" && /^\/api\/market-datasets\/[^/]+\/drawings(?:[/?]|$)/.test(url)) {
       headers.set(drawingPaneHeader, String(pane));
     }

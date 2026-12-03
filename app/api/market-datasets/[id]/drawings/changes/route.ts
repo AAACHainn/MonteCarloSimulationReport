@@ -15,6 +15,7 @@ export const POST = withReplaySessionRoute(async (request: Request, context: { p
   if (!parsed.success) return NextResponse.json({ error: copy.marketReplay.invalidDrawing }, { status: 400 });
   return sqliteWriteTransaction(prisma, async tx => {
     await assertReplayDrawingWritable(tx);
-    return NextResponse.json(await applyDrawingChanges(tx, id, drawingScopeWhere().replaySessionId ?? null, parsed.data.changes as DrawingChange[], pane));
+    const { replaySessionId, randomRoundId } = drawingScopeWhere();
+    return NextResponse.json(await applyDrawingChanges(tx, id, replaySessionId, parsed.data.changes as DrawingChange[], pane, randomRoundId));
   });
 }, { write: true, drawing: true });

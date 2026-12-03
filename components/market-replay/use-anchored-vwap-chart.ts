@@ -41,12 +41,12 @@ function requestVwap(key: string, url: string, projection: string, body: string)
 export function useAnchoredVwapChart(core: ReturnType<typeof useReplayChartCore>, props: ReplayChartProps) {
   const { replaySession, hiddenAfter, visibleBars, chartRef, displaySession, anchoredVwapPrimitiveRef } = core;
   const projection = replaySession?.activeProjectionId;
-  const sessionId = replaySession?.id, round = replaySession?.propRoundNumber;
+  const sessionId = replaySession?.id, round = replaySession?.propRoundNumber, randomRound = replaySession?.randomRoundNumber;
   const owned = useRef<Promise<unknown> | null>(null);
   const revealed = Math.min(props.volumeProfileRevealEnd ?? Infinity, props.currentSourceSequence ?? props.volumeProfileRevealEnd ?? -1,
     hiddenAfter?.bar.lastSequence ?? Infinity);
   const scope = JSON.stringify([props.datasetId, props.volumeProfileVersion, replaySession?.id, projection,
-    replaySession?.propRoundNumber, displaySession, props.displayIntervalSeconds]);
+    round, randomRound, displaySession, props.displayIntervalSeconds]);
   const drawings = useMemo(() => (props.drawings ?? []).filter((drawing): drawing is AnchoredVwapDrawing => drawing.type === "ANCHORED_VWAP"
     && !drawing.id.startsWith("temporary-") && drawing.geometry.anchor.sourceSequence !== null && drawing.geometry.anchor.sourceSequence <= revealed), [props.drawings, revealed]);
   const enabled = drawings.length > 0;
@@ -85,6 +85,7 @@ export function useAnchoredVwapChart(core: ReturnType<typeof useReplayChartCore>
     if (!enabled || !sessionId || !projection) return;
     const query = new URLSearchParams({ replaySessionId: sessionId });
     if (round != null) query.set("propRound", String(round));
+    if (randomRound != null) query.set("randomRound", String(randomRound));
     const url = `/api/market-datasets/${encodeURIComponent(props.datasetId)}/bars/anchored-vwap?${query}`;
     let active = true;
     const tick = () => {
@@ -142,7 +143,7 @@ export function useAnchoredVwapChart(core: ReturnType<typeof useReplayChartCore>
       waitingPanes.delete(tick);
       window.clearInterval(timer);
     };
-  }, [enabled, projection, sessionId, round, scope, props.datasetId, displaySession]);
+  }, [enabled, projection, sessionId, round, randomRound, scope, props.datasetId, displaySession]);
 
   const entries = store.current.scope === scope ? store.current.entries : null;
   const curves = drawings.map(drawing => {

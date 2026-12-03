@@ -30,9 +30,10 @@ export default async function ReplayTradeHistoryPage({ params, searchParams }: {
   const number = isProp ? Number(query.propRound ?? 0) : undefined;
   const rounds = isProp ? await runWithReplayScope(baseScope, listPropRounds) : [];
   if (number !== undefined && (!Number.isSafeInteger(number) || number < 0 || number > 0 && !rounds.some(round => round.number === number))) notFound();
+  const isRandom = session.mode === "RANDOM_TRAINING";
   const selectedScope = number !== undefined ? await loadPropRoundScope(baseScope, number) : baseScope;
   const snapshot = number && number > 0 ? await runWithReplayScope(selectedScope, () => getPaperSessionSnapshot(id)) : null;
-  const selectedSession = { ...session, activeProjectionId: selectedScope.projectionId, propRoundNumber: number };
+  const selectedSession = { ...session, activeProjectionId: selectedScope.projectionId, propRoundNumber: number, randomRoundNumber: isRandom ? 0 : undefined };
   return <ReplaySessionGate key={`${session.id}:${session.activeProjectionId}:${session.status}:${session.userId ?? ""}`} session={session}><ReplaySessionProvider key={`${session.id}:${number}:${selectedScope.projectionId}`} session={selectedSession}><div className="relative left-1/2 w-[calc(100vw-2rem)] max-w-[1800px] -translate-x-1/2 space-y-6 sm:w-[calc(100vw-3rem)]">
     <UserContextHeader session={session}><Breadcrumbs items={[
       { label: copy.marketReplay.title, href: "/market-replay" },

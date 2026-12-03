@@ -9,7 +9,8 @@ export async function listReplaySessions(datasetId: string, userId?: string | nu
       user: { select: { id: true, nickname: true } },
       progress: true,
       propAccount: { include: { rounds: { select: { projection: { select: { _count: { select: { entries: true } } } } } } } },
-      activeProjection: { select: { _count: { select: { entries: true } } } },
+      activeProjection: { select: { _count: { select: { entries: true } }, randomRound: { select: { number: true, tradingDay: true } } } },
+      randomRounds: { select: { projection: { select: { _count: { select: { entries: true } } } } } },
     },
   });
   return sessions.map((session) => ({
@@ -20,7 +21,9 @@ export async function listReplaySessions(datasetId: string, userId?: string | nu
     legacy: session.legacy, riskPreferences: JSON.parse(session.riskPreferences),
     accountCategory: session.accountCategory,
     propAccount: session.propAccount ? { snapshot: JSON.parse(session.propAccount.snapshot), state: JSON.parse(session.propAccount.state), roundNumber: session.propAccount.roundNumber } : null,
-    entryCount: session.propAccount ? session.propAccount.rounds.reduce((sum, round) => sum + round.projection._count.entries, 0) : session.activeProjection?._count.entries ?? 0,
+    randomRound: session.activeProjection?.randomRound,
+    entryCount: session.mode === "RANDOM_TRAINING" ? session.randomRounds.reduce((sum, round) => sum + round.projection._count.entries, 0)
+      : session.propAccount ? session.propAccount.rounds.reduce((sum, round) => sum + round.projection._count.entries, 0) : session.activeProjection?._count.entries ?? 0,
     createdAt: session.createdAt.toISOString(), updatedAt: session.updatedAt.toISOString(),
     progress: session.progress ? {
       startSequence: session.progress.startSequence, currentSequence: session.progress.currentSequence,

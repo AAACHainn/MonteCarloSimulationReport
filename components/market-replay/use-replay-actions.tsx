@@ -1,4 +1,5 @@
 "use client";
+import { isTrainingMode } from "@/lib/replay-sessions/types";
 import type { CreatePaperAccountInput } from "@/lib/prop-practice/account-input";
 import { shouldStopPropReplay } from "@/lib/prop-practice/rules";
 
@@ -32,6 +33,11 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
   engine: ReturnType<typeof useReplayEngine>, flushDrawingNudges: () => Promise<boolean>) {
   const [confirmationBusy, setConfirmationBusy] = useState(false);
   const confirmingAction = useRef(false);
+  const [choosingRandomDay, setChoosingRandomDay] = useState(false);
+  const [randomDayError, setRandomDayError] = useState<string | null>(null);
+  const [dateDialogMaximum, setDateDialogMaximum] = useState<string | null>(null);
+  const choosingRandomDayRef = useRef(false);
+  const randomDayReceipt = useRef<{ expectedVersion: number; expectedProjectionId: string; requestId: string } | null>(null);
   const {
     fetch, replaySession, router, setDateDialogOpen, dateDialogOpening, setDateDialogOpening,
     setDateDialogMinimum, dateForwarding, setDateForwarding, setForwardProgress, cancelForwardRef, setCorrectionTarget,
@@ -55,10 +61,11 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     loadTradeAnnotations, loadWindow, loadEarlierHistory,
   } = drawingWindow;
   const {
-    reloadPaper, queueSave, flushVisible, processServerBars, startReplayAt,
+    reloadPaper, queueSave, flushPreferences, flushVisible, processServerBars, startReplayAt,
     returnToLiveWindow,
   } = engine;
   function changeSpeed(value: number) {
+    if (choosingRandomDayRef.current) return;
     const current = latestReplayRef.current;
     if (!current) return;
     const next = setPlaybackRate(current, value);
@@ -67,6 +74,7 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
   }
 
   async function changeDisplayInterval(value: number): Promise<boolean> {
+    if (choosingRandomDayRef.current) return false;
     if (!latestReplayRef.current || !dataset.sourceIntervalSeconds || !isValidDisplayInterval(dataset.sourceIntervalSeconds, value)) {
       setEmaError(copy.marketReplay.invalidDisplayInterval); return false;
     }
@@ -74,7 +82,7 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
   }
 
   async function changeChartSession(value: DisplaySession) {
-    if (!latestReplayRef.current || !dataset.availableDisplaySessions.includes(value) || viewChangingRef.current) return;
+    if (choosingRandomDayRef.current || !latestReplayRef.current || !dataset.availableDisplaySessions.includes(value) || viewChangingRef.current) return;
     viewChangingRef.current = true;
     const suspension = suspendPlayback();
     manualStepsRef.current.cancel();
@@ -311,7 +319,7 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
   }
 
   async function mutatePaper(url: string, createInit: (version: number | null) => RequestInit) {
-    if (correctionPending || dateForwarding) { setPaperError(copy.replaySessions.busy); return false; }
+    if (choosingRandomDayRef.current || correctionPending || dateForwarding) { setPaperError(copy.replaySessions.busy); return false; }
     if (chartWindowDetachedRef.current && !await returnToLiveWindow()) return false;
     pendingPaperMutationsRef.current += 1;
     setPaperBusy(true);
@@ -369,16 +377,19 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
   }
 
   async function openDateDialog() {
-    if (dateDialogOpening || correctionPending || dateForwarding || viewChangingRef.current) return;
+    if (choosingRandomDayRef.current || dateDialogOpening || correctionPending || dateForwarding || viewChangingRef.current) return;
     setDateDialogOpening(true);
     try {
       if (!await prepareSessionSwitch()) return;
       const current = latestReplayRef.current;
       if (!current || !replaySession) return;
-      const response = await fetch(`/api/replay-sessions/${encodeURIComponent(replaySession.id)}/locate?sequence=${current.currentSequence}`);
+      const response = await fetch(`/api/replay-sessions/${encodeURIComponent(replaySession.id)}/locate?sequence=${current.currentSequence}`, {
+        headers: { "X-Replay-Projection": replaySession.activeProjectionId },
+      });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? copy.replaySessions.requestFailed);
       setDateDialogMinimum(data.minTimestamp);
+      setDateDialogMaximum(data.maxTimestamp);
       setDateDialogOpen(true);
     } catch (error) {
       setPaperError(error instanceof Error ? error.message : copy.replaySessions.requestFailed);
@@ -388,7 +399,9 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
   async function locateReplayDate(timestamp: string, forward: boolean) {
     if (correctionPending || dateForwarding || viewChangingRef.current) return false;
     if (!await prepareSessionSwitch()) return false;
-    const response = await fetch(`/api/replay-sessions/${encodeURIComponent(replaySession!.id)}/locate?timestamp=${encodeURIComponent(timestamp)}${forward ? "&direction=FORWARD" : ""}`);
+    const response = await fetch(`/api/replay-sessions/${encodeURIComponent(replaySession!.id)}/locate?timestamp=${encodeURIComponent(timestamp)}${forward ? "&direction=FORWARD" : ""}`, {
+      headers: { "X-Replay-Projection": replaySession!.activeProjectionId },
+    });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? copy.replaySessions.requestFailed);
     if (!forward) return locateChartDate(data.sequence);
@@ -412,6 +425,63 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     await paperMutationChainRef.current; await advanceCompletionRef.current;
     if (!await flushDrawingNudges()) return false;
     pausePlayback(); return flushVisible();
+  }
+
+  async function chooseRandomDay(draftActive: boolean) {
+    if (replaySession?.mode !== "RANDOM_TRAINING" || choosingRandomDayRef.current) return;
+    choosingRandomDayRef.current = true;
+    setChoosingRandomDay(true);
+    setRandomDayError(null);
+    pausePlayback();
+    manualStepsRef.current.cancel();
+    let switching = false;
+    let lockedView = false;
+    try {
+      if (!await prepareSessionSwitch()) throw new Error(copy.replaySessions.switchFailed);
+      const assertNoDraft = () => {
+        if (draftActive || chartDraftIdRef.current || checkingOrder || preparingEntryCheckRef.current || checkResolverRef.current) {
+          throw new Error(copy.replaySessions.randomNotFlat);
+        }
+      };
+      assertNoDraft();
+      if (viewChangingRef.current) throw new Error(copy.replaySessions.switchFailed);
+      viewChangingRef.current = true;
+      lockedView = true;
+      const base = `/api/replay-sessions/${encodeURIComponent(replaySession.id)}`;
+      if (!randomDayReceipt.current) {
+        await flushPreferences();
+        const response = await fetch(base, { cache: "no-store" });
+        const current = await response.json();
+        if (!response.ok) throw new Error(current.error ?? copy.replaySessions.requestFailed);
+        if (current.session.activeProjectionId !== replaySession.activeProjectionId) {
+          switching = true;
+          router.refresh();
+          return;
+        }
+        randomDayReceipt.current = {
+          expectedVersion: current.session.version, expectedProjectionId: replaySession.activeProjectionId, requestId: createUuid(),
+        };
+      }
+      assertNoDraft();
+      const response = await fetch(base + "/random-day", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(randomDayReceipt.current),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status < 500) randomDayReceipt.current = null;
+        throw new Error(result.error ?? copy.replaySessions.requestFailed);
+      }
+      switching = true;
+      router.refresh();
+    } catch (error) {
+      setRandomDayError(error instanceof Error ? error.message : copy.replaySessions.requestFailed);
+    } finally {
+      if (!switching) {
+        if (lockedView) viewChangingRef.current = false;
+        choosingRandomDayRef.current = false;
+        setChoosingRandomDay(false);
+      }
+    }
   }
 
   async function locateChartDate(sequence: number) {
@@ -471,14 +541,14 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
 
   async function submitPaperOrder(order: PaperOrderInput, draftId?: string): Promise<OrderSubmitResult> {
     const snapshot = paperSnapshotRef.current;
-    if (!snapshot || checkingOrder || checkResolverRef.current || preparingEntryCheckRef.current) return "CANCELLED";
+    if (!snapshot || choosingRandomDayRef.current || checkingOrder || checkResolverRef.current || preparingEntryCheckRef.current) return "CANCELLED";
     const closing = order.reduceOnly || isClosingOrder(snapshot.session.netQuantity, order.side, order.quantity);
-    if (replaySession?.mode === "TRAINING" && snapshot.session.trainingGate?.active && !closing) {
+    if (isTrainingMode(replaySession?.mode) && snapshot.session.trainingGate?.active && !closing) {
       const fromChart = draftId !== undefined && chartDraftIdRef.current === draftId;
       preparingEntryCheckRef.current = true;
       try {
         if (!await prepareSessionSwitch()) return "FAILED";
-        if (fromChart && chartDraftIdRef.current !== draftId) return "CANCELLED";
+        if (choosingRandomDayRef.current || (fromChart && chartDraftIdRef.current !== draftId)) return "CANCELLED";
       } finally { preparingEntryCheckRef.current = false; }
       setPaperError(null);
       const checkDraftId = draftId ?? createUuid();
@@ -533,13 +603,14 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     finally { setGateBusy(false); }
   }
   const currentGate = paperSnapshot?.session.trainingGate ?? gateSettings;
-  const gateButton = replaySession?.mode === "TRAINING" ? <Button variant="outline" size="sm" className="h-10 text-slate-700 dark:text-secondary-text md:h-9" title={copy.trainingGate.autoStatus(currentGate.autoEnabled, currentGate.lossThreshold, currentGate.lossStreak)} disabled={gateBusy || isLoading || Boolean(loadError) || !replay || Boolean(checkingOrder) || Boolean(journalReview)} onClick={() => void openGateConfig()}>{gateBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LayoutGrid className="h-4 w-4 text-slate-500 dark:text-muted-foreground" aria-hidden="true" />}{currentGate.active ? copy.trainingGate.remaining(currentGate.targetCount - currentGate.completedCount) : copy.trainingGate.title}</Button> : null;
+  const gateButton = isTrainingMode(replaySession?.mode) ? <Button variant="outline" size="sm" className="h-10 text-slate-700 dark:text-secondary-text md:h-9" title={copy.trainingGate.autoStatus(currentGate.autoEnabled, currentGate.lossThreshold, currentGate.lossStreak)} disabled={gateBusy || isLoading || Boolean(loadError) || !replay || Boolean(checkingOrder) || Boolean(journalReview)} onClick={() => void openGateConfig()}>{gateBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LayoutGrid className="h-4 w-4 text-slate-500 dark:text-muted-foreground" aria-hidden="true" />}{currentGate.active ? copy.trainingGate.remaining(currentGate.targetCount - currentGate.completedCount) : copy.trainingGate.title}</Button> : null;
 
   const gateNoticeBlock = gateNotice ? <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-amber-200 dark:border-warning/40 bg-amber-50 dark:bg-warning-background px-3 py-2 text-sm text-amber-800 dark:text-warning" role="status"><span>{gateNotice}</span><Button variant="ghost" size="icon" aria-label={copy.common.cancel} onClick={() => setGateNotice(null)}><X className="h-4 w-4" /></Button></div> : null;
 
   async function prepareProtectiveEdit() {
+    if (choosingRandomDayRef.current) return null;
     pausePlayback();
-    if (!await prepareSessionSwitch()) return null;
+    if (!await prepareSessionSwitch() || choosingRandomDayRef.current) return null;
     if (chartWindowDetachedRef.current && !await returnToLiveWindow()) return null;
     return protectiveEditContext(confirmedPaperSnapshotRef.current, currentSourceBarRef.current);
   }
@@ -606,6 +677,7 @@ export function useReplayActions(core: ReturnType<typeof useReplayCore>, drawing
     changeSpeed, changeDisplayInterval, changeChartSession, setEmaLength, updateAbrLength, updateBarCountInterval,
     updateBarCountRecentTradingDays, addEma, requestConfirmation, openStartDialog, closeStartDialog, applyNewReplayStart,
     applyConfirmedAction, confirmationBusy, openCorrectionTarget, openDateDialog, locateReplayDate, prepareSessionSwitch, createPaperAccount,
+    chooseRandomDay, choosingRandomDay, randomDayError, dateDialogMaximum,
     onChartDraftChange, submitPaperOrder, cancelEntryCheck, confirmEntryCheck, saveGateConfig, currentGate,
     gateButton, gateNoticeBlock, updatePaperOrder, cancelPaperOrder, cancelPaperScope, closePaperPosition, createPartialExit, attachPositionProtection, prepareProtectiveEdit,
     currentBar, revealedCount, replayCount, statusText,

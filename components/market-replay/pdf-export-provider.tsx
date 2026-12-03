@@ -9,14 +9,15 @@ import { copy } from "@/lib/i18n";
 import { getAggregationBucket } from "@/lib/market-replay/aggregation";
 import { resolveDisplaySession } from "@/lib/market-replay/chart-sessions";
 import { isValidDisplayInterval } from "@/lib/market-replay/types";
-import { planPdfCharts, pdfVolumeCount } from "@/lib/paper-trading/pdf-planner";
+import { planPdfExportCharts, pdfVolumeCount } from "@/lib/paper-trading/pdf-planner";
 import { pdfFilename, replayFilterSearchParams } from "@/lib/paper-trading/pdf-settings";
 import { PDF_CHARTS_PER_VOLUME, type PdfChartPage, type PdfChartPreferences, type PdfOptions, type PdfSnapshot, type PdfWindow, type PdfWorkerRequest, type PdfWorkerResponse } from "@/lib/paper-trading/pdf-types";
 import type { ReplayJournalFilters } from "@/lib/paper-trading/journal-filters";
 import { replaySessionUrl } from "./replay-session-context";
+import type { ReplayJournalEntryData } from "@/lib/paper-trading/types";
 
 const t = copy.paperTrading.pdf;
-type StartRequest = { datasetId: string; sessionId: string; replaySessionId?: string; propRoundNumber?: number; filters: ReplayJournalFilters; options: PdfOptions; preferences: PdfChartPreferences };
+type StartRequest = { datasetId: string; sessionId: string; replaySessionId?: string; propRoundNumber?: number; randomRoundNumber?: number; filters: ReplayJournalFilters; options: PdfOptions; preferences: PdfChartPreferences };
 type Job = { request: StartRequest; snapshot: PdfSnapshot | null; pages: PdfChartPage[] | null; volume: number; controller: AbortController; font: ArrayBuffer | null; url: string | null; filename: string };
 type Status = { phase: "reading" | "planning" | "generating" | "ready" | "error" | "complete"; message: string; fatal?: boolean };
 const Context = createContext<{ active: boolean; start: (request: StartRequest) => void }>({ active: false, start: () => {} });
@@ -25,8 +26,8 @@ export const usePdfExport = () => useContext(Context);
 export class PdfExportError extends Error {
   constructor(message: string, public readonly fatal = false) { super(message); }
 }
-export async function fetchPdfSnapshot(datasetId: string, sessionId: string, filters: ReplayJournalFilters, signal: AbortSignal, replaySessionId?: string, propRoundNumber?: number): Promise<PdfSnapshot> {
-  const response = await fetch(replaySessionUrl(`/api/market-datasets/${encodeURIComponent(datasetId)}/paper-journal/sessions/${encodeURIComponent(sessionId)}/export-data?${replayFilterSearchParams(filters)}`, replaySessionId, propRoundNumber), { signal, cache: "no-store" });
+export async function fetchPdfSnapshot(datasetId: string, sessionId: string, filters: ReplayJournalFilters, signal: AbortSignal, replaySessionId?: string, propRoundNumber?: number, randomRoundNumber?: number): Promise<PdfSnapshot> {
+  const response = await fetch(replaySessionUrl(`/api/market-datasets/${encodeURIComponent(datasetId)}/paper-journal/sessions/${encodeURIComponent(sessionId)}/export-data?${replayFilterSearchParams(filters)}`, replaySessionId, propRoundNumber, randomRoundNumber), { signal, cache: "no-store" });
   const result = await response.json();
   if (!response.ok) throw new PdfExportError(result.error ?? t.failed, response.status === 404 || response.status === 409);
   return result;
@@ -83,7 +84,7 @@ export function PdfExportProvider({ children }: { children: ReactNode }) {
       if (!job.snapshot) {
         update(job, { phase: "reading", message: t.loading });
         const r = job.request;
-        job.snapshot = await fetchPdfSnapshot(r.datasetId, r.sessionId, r.filters, signal, r.replaySessionId, r.propRoundNumber);
+        job.snapshot = await fetchPdfSnapshot(r.datasetId, r.sessionId, r.filters, signal, r.replaySessionId, r.propRoundNumber, r.randomRoundNumber);
       }
       signal.throwIfAborted();
       const snapshot = job.snapshot;
@@ -95,21 +96,26 @@ export function PdfExportProvider({ children }: { children: ReactNode }) {
         throw new PdfExportError(copy.marketReplay.invalidDisplayInterval, true);
       const outside = snapshot.entries.filter((e) => !getAggregationBucket(new Date(e.openedAt).getTime(), sourceSeconds, options.displayIntervalSeconds, session) || !getAggregationBucket(new Date(e.closedAt).getTime(), sourceSeconds, options.displayIntervalSeconds, session));
       if (outside.length) throw new PdfExportError(t.outsideSession(outside.map((e) => "#" + e.no).join("、")), true);
-      const read = async (anchor: number, direction: "forward" | "backward", count: number, warmup = 0): Promise<PdfWindow> => {
+      const readFor = (entry?: ReplayJournalEntryData) => async (anchor: number, direction: "forward" | "backward", count: number, warmup = 0): Promise<PdfWindow> => {
         signal.throwIfAborted();
         const params = new URLSearchParams({
           anchorSequence: String(anchor), direction, count: String(count), warmupCount: String(warmup),
           displayIntervalSeconds: String(options.displayIntervalSeconds), displaySession: options.displaySession,
-          dataVersion: String(snapshot.dataset.dataVersion), endSequence: String(snapshot.endSequence),
+          dataVersion: String(snapshot.dataset.dataVersion), endSequence: String(entry?.roundEndSequence ?? snapshot.endSequence),
         });
-        const response = await fetch(`/api/market-datasets/${encodeURIComponent(snapshot.dataset.id)}/bars/export-window?${params}`, { signal, cache: "no-store" });
+        if (entry?.randomRoundNumber && job.request.replaySessionId) {
+          params.set("randomSessionId", job.request.replaySessionId);
+          params.set("randomRound", String(entry.randomRoundNumber));
+        }
+        const headers = entry?.replayProjectionId ? { "X-Replay-Projection": entry.replayProjectionId } : undefined;
+        const response = await fetch(`/api/market-datasets/${encodeURIComponent(snapshot.dataset.id)}/bars/export-window?${params}`, { signal, cache: "no-store", headers });
         const data = await response.json();
         if (!response.ok) throw new PdfExportError(data.error ?? t.failed, response.status === 404 || response.status === 409);
         return data;
       };
       if (!job.pages) {
         update(job, { phase: "planning", message: t.planning });
-        const planned = await planPdfCharts(snapshot.entries, read, (count) => update(job, { phase: "planning", message: t.planned(count) }));
+        const planned = await planPdfExportCharts(snapshot.entries, readFor, count => update(job, { phase: "planning", message: t.planned(count) }));
         signal.throwIfAborted(); job.pages = planned;
       }
       const volumes = pdfVolumeCount(job.pages.length);
@@ -130,15 +136,19 @@ export function PdfExportProvider({ children }: { children: ReactNode }) {
       worker = connectWorker(signal);
       const font = job.font.slice(0);
       await worker.send({ id: 0, type: "init", font, metadata: { snapshot, options, preferences, volume: job.volume + 1, volumes, totalCharts: job.pages.length, chartOffset: offset, pages } }, [font]);
+      const entriesById = new Map(snapshot.entries.map(entry => [entry.id, entry]));
       for (let i = 0; i < pages.length; i++) {
         await waitForVisible(signal);
         update(job, { phase: "generating", message: t.progress(offset + i + 1, job.pages.length, job.volume + 1, volumes) });
-        const window = await read(pages[i].fromSequence, "forward", pages[i].count, warmup);
-        const capture = await renderer.capture(window, pages[i], snapshot.entries, signal);
+        const entry = entriesById.get(pages[i].entryIds[0]);
+        const window = await readFor(entry)(pages[i].fromSequence, "forward", pages[i].count, warmup);
+        const chartEntries = entry?.randomRoundNumber ? snapshot.entries.filter(item => item.randomRoundNumber === entry.randomRoundNumber) : snapshot.entries;
+        const capture = await renderer.capture(window, pages[i], chartEntries, signal);
         await worker.send({ id: 0, type: "chart", page: pages[i], ...capture }, [capture.png]);
       }
       // Recheck the frozen version before publishing this volume.
-      await read(pages.at(-1)!.toSequence, "backward", 1);
+      const last = pages.at(-1)!;
+      await readFor(entriesById.get(last.entryIds[0]))(last.toSequence, "backward", 1);
       const result = await worker.send({ id: 0, type: "finish" });
       signal.throwIfAborted();
       if (!result.pdf) throw new Error(t.failed);

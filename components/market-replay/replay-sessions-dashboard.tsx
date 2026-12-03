@@ -1,5 +1,6 @@
 "use client";
 
+import { replayModeLabelKey } from "@/lib/replay-sessions/types";
 import { useCurrentUser } from "@/components/user-growth/user-context";
 import { NewSessionOwner, eligibilityLabel } from "@/components/user-growth/ownership-context";
 import { useState, useEffect } from "react";
@@ -25,7 +26,9 @@ import { createUuid } from "@/lib/uuid";
 import type { SessionWalletPreview } from "@/lib/user-wallet/session";
 import { propResultLabel } from "@/lib/prop-practice/result-label";
 import { dateTimeLocalValue, selectedTimeToTimestamp } from "@/lib/market-replay/start-time";
-import type { MarketDatasetSummary } from "@/lib/market-replay/types";
+import type { DisplaySession, MarketDatasetSummary } from "@/lib/market-replay/types";
+import { availableDisplaySessions } from "@/lib/market-replay/chart-sessions";
+import { DisplaySessionControls } from "./display-session-controls";
 import type { ReplaySessionSummary, ReplaySessionMode } from "@/lib/replay-sessions/types";
 
 const t = copy.replaySessions;
@@ -37,6 +40,7 @@ export function ReplaySessionsDashboard({ dataset, initialSessions, initialCreat
   const [createOpen, setCreateOpen] = useState(initialCreateOpen);
   const [name, setName] = useState(t.training as string);
   const [mode, setMode] = useState<ReplaySessionMode>("TRAINING");
+  const [trainingHours, setTrainingHours] = useState<DisplaySession>("ETH");
   const [start, setStart] = useState(() => dateTimeLocalValue(dataset.startTime, dataset.timezone));
   const [busy, setBusy] = useState(false);
   const { sessions, setSessions, error: refreshError, loading: sessionsLoading } = useReplaySessionsList(dataset.id, initialSessions, busy, currentUser.selectedId);
@@ -88,12 +92,12 @@ export function ReplaySessionsDashboard({ dataset, initialSessions, initialCreat
     setSubmittedOwner(currentUser.selected?.nickname ?? copy.userGrowth.unowned);
     setBusy(true); setError(null);
     try {
-      const timestamp = selectedTimeToTimestamp(value, dataset.timezone);
-      if (!Number.isFinite(timestamp)) throw new Error(t.invalid);
+      const timestamp = mode === "RANDOM_TRAINING" ? undefined : selectedTimeToTimestamp(value, dataset.timezone);
+      if (timestamp !== undefined && !Number.isFinite(timestamp)) throw new Error(t.invalid);
       const response = await fetch(`/api/market-datasets/${dataset.id}/replay-sessions`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, mode, userId, timestamp: new Date(timestamp).toISOString(), playbackRate: 1,
-          displayIntervalSeconds: dataset.sourceIntervalSeconds, displaySession: "ETH" }),
+        body: JSON.stringify({ name, mode, userId, timestamp: timestamp === undefined ? undefined : new Date(timestamp).toISOString(), playbackRate: 1,
+          displayIntervalSeconds: dataset.sourceIntervalSeconds, displaySession: mode === "RANDOM_TRAINING" ? trainingHours : "ETH" }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? t.requestFailed);
@@ -161,7 +165,7 @@ export function ReplaySessionsDashboard({ dataset, initialSessions, initialCreat
           {session.propAccount ? <div className="mt-1 space-y-1 text-xs text-slate-600 dark:text-secondary-text"><p>{copy.propPractice.title} · {propResultLabel(session.propAccount.state, session.propAccount.snapshot.currency, formatMoney)}</p><p>{copy.propPractice.totalReceived}: {formatMoney(session.propAccount.state.totalReceived, session.propAccount.snapshot.currency)}</p></div> : null}
           {session.pendingCorrectionId ? <p className="mt-1 text-xs text-slate-600 dark:text-secondary-text">{t.deleteCorrectionPending}</p> : null}
         </TableCell>
-        <TableCell>{session.mode === "TRAINING" ? t.training : t.liveReplay}</TableCell>
+        <TableCell>{t[replayModeLabelKey(session.mode)]}</TableCell>
         <TableCell className="tabular-nums">{session.progress ? formatNumber(Math.max(0, session.progress.currentSequence - session.progress.startSequence + 1)) : copy.common.dash}</TableCell>
         <TableCell className="text-right tabular-nums">{formatNumber(session.entryCount)}</TableCell>
         <TableCell><div className="flex justify-end gap-2">
@@ -173,13 +177,19 @@ export function ReplaySessionsDashboard({ dataset, initialSessions, initialCreat
       </TableRow>)}</TableBody></Table> : <div className="rounded-md border border-dashed p-6 text-sm text-slate-600 dark:text-secondary-text">{copy.userGrowth.emptyScope}</div>}
     </CardContent></Card>
     {entry.ui}
-    <ReplayStartDialog open={createOpen} title={t.create} description={t.createDescription} confirmLabel={t.create} value={start}
+    <ReplayStartDialog open={createOpen} title={t.create} description={t.createDescription} confirmLabel={t.create} value={start} randomStart={mode === "RANDOM_TRAINING"}
       minimum={dateTimeLocalValue(dataset.startTime, dataset.timezone)} maximum={dateTimeLocalValue(dataset.endTime, dataset.timezone)}
       timezone={dataset.timezone} busy={busy} error={error} onChange={setStart} onCancel={() => setCreateOpen(false)} onConfirm={(value) => void create(value)}>
       <div className="space-y-2"><Label htmlFor="replay-session-name">{t.name}</Label><Input id="replay-session-name" value={name} maxLength={100} onChange={(event) => setName(event.target.value)} disabled={busy} /></div>
-      <div className="space-y-2"><Label htmlFor="replay-session-mode">{t.mode}</Label><Select value={mode} disabled={busy} onValueChange={(value) => setMode(value as ReplaySessionMode)}>
-        <SelectTrigger id="replay-session-mode"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="TRAINING">{t.training}</SelectItem><SelectItem value="LIVE_REPLAY">{t.liveReplay}</SelectItem></SelectContent>
+      <div className="space-y-2"><Label htmlFor="replay-session-mode">{t.mode}</Label><Select value={mode} disabled={busy} onValueChange={(value) => {
+        setName(current => current === t[replayModeLabelKey(mode)] ? t[replayModeLabelKey(value)] : current);
+        setMode(value as ReplaySessionMode);
+      }}>
+        <SelectTrigger id="replay-session-mode"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="TRAINING">{t.training}</SelectItem><SelectItem value="LIVE_REPLAY">{t.liveReplay}</SelectItem><SelectItem value="RANDOM_TRAINING">{t.randomTraining}</SelectItem></SelectContent>
       </Select></div>
+      {mode === "RANDOM_TRAINING" && availableDisplaySessions(dataset.symbol).length > 1 ? <div className="flex items-center gap-2">
+        <DisplaySessionControls value={trainingHours} available={availableDisplaySessions(dataset.symbol)} disabled={busy} onChange={setTrainingHours} />
+      </div> : null}
       <NewSessionOwner submittedName={submittedOwner} />
       {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
     </ReplayStartDialog>

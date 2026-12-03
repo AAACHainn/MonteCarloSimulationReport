@@ -12,6 +12,8 @@ import {
 } from "@/lib/market-replay/types";
 import { replayWindowSchema } from "@/lib/validations";
 import { attachReplayDiagnostics } from "@/lib/market-replay/server-diagnostics";
+import { randomWindowEnd } from "@/lib/replay-sessions/random-window";
+import { replayErrorResponse } from "@/lib/replay-sessions/scope";
 
 type RouteContext = { params: Promise<{ id: string }> };
 const SOURCE_BAR_SELECT = {
@@ -40,7 +42,10 @@ export async function GET(request: Request, context: RouteContext) {
   if (!sourceSeconds || !isValidDisplayInterval(sourceSeconds, parsed.data.displayIntervalSeconds)) {
     return NextResponse.json({ error: copy.marketReplay.invalidDisplayInterval }, { status: 400 });
   }
-  const maximumEndSequence = Math.min(parsed.data.endSequence, dataset.barCount - 1);
+  let revealedEnd: number;
+  try { revealedEnd = await randomWindowEnd(request, dataset); }
+  catch (error) { return replayErrorResponse(error); }
+  const maximumEndSequence = Math.min(parsed.data.endSequence, dataset.barCount - 1, revealedEnd);
   const focusSequence = parsed.data.focusSequence === undefined
     ? null : Math.min(parsed.data.focusSequence, maximumEndSequence);
   const sourceMultiplier = parsed.data.displayIntervalSeconds / sourceSeconds;

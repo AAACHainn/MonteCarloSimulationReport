@@ -56,7 +56,7 @@ async function handlePOST(request: Request, context: RouteContext) {
   let targetSequence = cached?.currentSequence ?? Math.min(dataset.barCount - 1, progress.currentSequence + parsed.data.count);
   let aggregationStart: Date | null = null;
   let completedDisplayBucketStart: string | null = cached?.displayAdvance?.completedDisplayBucketStart ?? null;
-  let reachedVisibleBucket = cached?.displayAdvance?.reachedVisibleBucket ?? (parsed.data.displayIntervalSeconds === undefined);
+  let reachedVisibleBucket = cached?.displayAdvance?.reachedVisibleBucket ?? (parsed.data.sourceCount || parsed.data.displayIntervalSeconds === undefined);
   let displaySessionConfig: NonNullable<ReturnType<typeof resolveDisplaySession>> | null = null;
   if (!cached && parsed.data.displayIntervalSeconds !== undefined) {
     const sourceSeconds = datasetSourceInterval(dataset);
@@ -67,12 +67,16 @@ async function handlePOST(request: Request, context: RouteContext) {
     if (!displaySessionConfig) {
       return NextResponse.json({ error: copy.marketReplay.unsupportedDisplaySession }, { status: 400 });
     }
-    const plan = await planDisplayAdvance({ currentSequence: progress.currentSequence, barCount: dataset.barCount,
-      sourceSeconds, displaySeconds: parsed.data.displayIntervalSeconds, session: displaySessionConfig, count: parsed.data.count },
+    const next = parsed.data.sourceCount && displaySessionConfig.mode !== "TWENTY_FOUR_SEVEN" ? await prisma.marketBar.findUnique({
+      where: { datasetId_sequence: { datasetId: id, sequence: progress.currentSequence + 1 } }, select: { timestamp: true },
+    }) : null;
+    const startedHidden = next && !getAggregationBucket(next.timestamp.getTime(), sourceSeconds, parsed.data.displayIntervalSeconds, displaySessionConfig);
+    const plan = parsed.data.sourceCount && !startedHidden ? null : await planDisplayAdvance({ currentSequence: progress.currentSequence, barCount: dataset.barCount,
+      sourceSeconds, displaySeconds: parsed.data.displayIntervalSeconds, session: displaySessionConfig, count: startedHidden ? 1 : parsed.data.count },
       (after, take) => prisma.marketBar.findMany({ where: { datasetId: id, sequence: { gt: after } },
         orderBy: { sequence: "asc" }, take, select: { sequence: true, timestamp: true } }));
-    if (!plan) return NextResponse.json({ error: copy.paperTrading.noNextBar }, { status: 400 });
-    ({ targetSequence, aggregationStart, completedDisplayBucketStart, reachedVisibleBucket } = plan);
+    if (!plan && !parsed.data.sourceCount) return NextResponse.json({ error: copy.paperTrading.noNextBar }, { status: 400 });
+    if (plan) ({ targetSequence, aggregationStart, completedDisplayBucketStart, reachedVisibleBucket } = plan);
   }
 
   const outcome = cached ? { status: 200 as const, response: cached, error: null, processedBars: undefined } : await syncReplayToTarget(id, {
